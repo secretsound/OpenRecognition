@@ -12,8 +12,16 @@ from openrecognition.inference.video_demux import (
     is_video_container,
     parse_video_modalities,
     probe_duration_sec,
+    sample_frames,
+    split_mjpeg_stream,
     validate_video_clip,
 )
+
+
+def test_split_mjpeg_stream_reads_concatenated_frames():
+    first = b"\xff\xd8frame-one\xff\xd9"
+    second = b"\xff\xd8frame-two\xff\xd9"
+    assert split_mjpeg_stream(b"xx" + first + second + b"yy") == [first, second]
 
 
 def test_is_video_container_mp4_magic():
@@ -108,3 +116,49 @@ def test_validate_rejects_long_clip():
         data = path.read_bytes()
     with pytest.raises(VideoDecodeError, match="maximum"):
         validate_video_clip(data, max_duration_sec=2, max_bytes=10_000_000)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg not installed")
+def test_sample_frames_uses_one_ffmpeg_pass(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sample.mp4"
+        proc = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=2:size=160x120:rate=5",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-an",
+                str(path),
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            pytest.skip("ffmpeg could not synthesize test video")
+        data = path.read_bytes()
+
+    ffmpeg_calls: list[list[str]] = []
+    real_run = subprocess.run
+
+    def wrapped(cmd, *args, **kwargs):
+        if cmd and cmd[0] == "ffmpeg":
+            ffmpeg_calls.append(list(cmd))
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr("openrecognition.inference.video_demux.subprocess.run", wrapped)
+    frames = sample_frames(data, fps=3.0, max_frames=24)
+    assert len(ffmpeg_calls) == 1
+    assert "-vf" in ffmpeg_calls[0]
+    assert 4 <= len(frames) <= 8
+    assert frames[0].timestamp_sec == 0.0
+    assert frames[0].jpeg_bytes.startswith(b"\xff\xd8")

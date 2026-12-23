@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     wyoming_min_confidence: float = 0.75
     wyoming_require_speaker_match: bool = False
     wyoming_block_on_gate_reject: bool = False
-    wyoming_tag_speaker: bool = True
+    wyoming_tag_speaker: bool = False
     wyoming_include_confidence: bool = True
     wyoming_include_candidates: bool = False
     wyoming_include_sound_events: bool = False

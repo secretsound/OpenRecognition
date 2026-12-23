@@ -16,12 +16,12 @@ SCOPE_GROUPS: list[dict[str, str]] = [
     {
         "id": "read",
         "label": "View",
-        "description": "Health, capabilities, enrollments list, and presence.",
+        "description": "Setup status, recommendations, library, activity, and integrations.",
     },
     {
         "id": "recognize",
         "label": "Recognize",
-        "description": "Audio gate, speaker ID, and image recognition tools.",
+        "description": "Audio gate, speaker ID, image, and video recognition tools.",
     },
     {
         "id": "enroll",
@@ -37,6 +37,11 @@ SCOPE_GROUPS: list[dict[str, str]] = [
         "id": "delete",
         "label": "Delete",
         "description": "Remove identities from the library.",
+    },
+    {
+        "id": "admin",
+        "label": "Full access",
+        "description": "Models, recognition settings, Wyoming, MQTT, and webhooks.",
     },
 ]
 
@@ -85,9 +90,12 @@ def resource_uris(granted: list[str]) -> list[str]:
 
 # MCP resources map 1:1 to a tool that must be enabled
 RESOURCE_TOOL: dict[str, str] = {
+    "openrecognition://setup": "get_setup",
     "openrecognition://health": "get_health",
     "openrecognition://capabilities": "get_capabilities",
+    "openrecognition://overview": "get_overview",
     "openrecognition://enrollments": "list_enrollments",
+    "openrecognition://integrations": "get_integrations",
 }
 
 KNOWN_TOOL_NAMES = frozenset(t["name"] for t in MCP_TOOLS)

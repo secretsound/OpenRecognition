@@ -1,19 +1,16 @@
-"""Speaker header plus STT transcript for Assist.
+"""Optional speaker notes on an STT transcript.
 
 When extras are enabled the packet looks like::
 
-    [speaker|confidence]
-    Luke: 92%
-
-    [sounds]
-    bark: 81%
-    glass break: 44%
-
-    [transcript]
     turn on the kitchen lights
 
-Parse with :func:`parse_speaker_tag`. The first listed name is the match.
-The old one-line form ``[speaker: Luke] words`` is still accepted.
+    Speaker: Luke (92%)
+    Also matched: Ada (41%)
+    Sounds: bark (81%), glass break (44%)
+
+The spoken words stay first and unchanged. Parse with :func:`parse_speaker_tag`.
+Older forms are still accepted: ``[speaker: Luke] words``, and the header
+block that ended with ``[transcript]``.
 """
 
 from __future__ import annotations
@@ -30,10 +27,22 @@ SPEAKER_SECTION_RE = re.compile(r"^\[speaker(?:\|[^\]]*)?\]\s*$", re.IGNORECASE)
 TRANSCRIPT_MARK = "[transcript]"
 SOUNDS_MARK = "[sounds]"
 TRANSCRIPT_MARK_RE = re.compile(r"^\[transcript\]\s*", re.IGNORECASE | re.MULTILINE)
+SPEAKER_NOTE_RE = re.compile(
+    r"^Speaker:\s*(?P<name>.+?)(?:\s*\([^)]*\))?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+SPEAKERS_NOTE_RE = re.compile(
+    r"^Speakers:\s*(?P<name>[^,\n(]+)",
+    re.IGNORECASE | re.MULTILINE,
+)
+NOTE_BLOCK_RE = re.compile(
+    r"\n\n(?:Speaker:|Also matched:|Speakers:|Sounds:)",
+    re.IGNORECASE,
+)
 
 
 def format_speaker_tag(name: str) -> str:
-    """Build the speaker prefix for a matched enrollment label."""
+    """Build the legacy speaker prefix for a matched enrollment label."""
     cleaned = " ".join(name.split())
     return f"[speaker: {cleaned}]"
 
@@ -49,7 +58,14 @@ def _command_text(text: str) -> str | None:
     match = TRANSCRIPT_MARK_RE.search(text)
     if match:
         return text[match.end() :].lstrip()
-    if "\n\n" in text:
+    note = NOTE_BLOCK_RE.search(text)
+    if note:
+        return text[: note.start()].strip()
+    if "\n\n" in text and (
+        SPEAKER_SECTION_RE.match(text.splitlines()[0] if text.splitlines() else "")
+        or text.lower().startswith("[sounds]")
+        or text.lower().startswith("[confidence]")
+    ):
         return text.split("\n\n", 1)[1]
     return None
 
@@ -57,6 +73,7 @@ def _command_text(text: str) -> str | None:
 def parse_speaker_tag(text: str) -> tuple[str | None, str]:
     """Return ``(speaker_name, command_text)`` from a tagged transcript.
 
+    Current form: spoken words, blank line, then ``Speaker: Luke (92%)``.
     Old one-line form: ``[speaker: Luke] turn on the lights``.
     Header form: ``[speaker]`` or ``[speaker|confidence]``, name rows, blank
     line, then ``[transcript]`` and the STT text.
@@ -81,14 +98,20 @@ def parse_speaker_tag(text: str) -> tuple[str | None, str]:
                 return name, command if command is not None else text
         return None, command if command is not None else text
 
+    note = SPEAKER_NOTE_RE.search(text) or SPEAKERS_NOTE_RE.search(text)
+    if note:
+        name = note.group("name").strip()
+        if name:
+            return name, command if command is not None else text
+
     return None, text
 
 
 def tag_transcript_text(text: str, *, enabled: bool, speaker: str | None) -> str:
-    """Prefix transcript when tagging is enabled and a speaker was matched."""
+    """Append a speaker note when tagging is enabled and a speaker was matched."""
     if not enabled or not speaker or not text.strip():
         return text
-    return apply_speaker_tag(text, format_speaker_tag(speaker))
+    return format_transcript_message(text, speaker=speaker, tag_speaker=True)
 
 
 def _pct(value: Any) -> str | None:
@@ -99,7 +122,7 @@ def _pct(value: Any) -> str | None:
 
 def _person_row(label: str, confidence: Any, *, include_confidence: bool) -> str:
     pct = _pct(confidence) if include_confidence else None
-    return f"{label}: {pct}" if pct else label
+    return f"{label} ({pct})" if pct else label
 
 
 def _named_candidates(candidates: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -166,46 +189,49 @@ def format_transcript_message(
     include_candidates: bool = False,
     include_sound_events: bool = False,
 ) -> str:
-    """Put speaker and sound blocks first, then ``[transcript]`` and the STT text."""
-    rows: list[str] = []
+    """Keep the spoken words first, then add plain speaker and sound notes."""
+    notes: list[str] = []
     if include_candidates:
         rows = _candidate_rows(candidates, include_confidence=include_confidence)
+        if rows:
+            notes.append("Speakers: " + ", ".join(rows))
     elif tag_speaker:
-        # Everyone who cleared their own bar belongs in the transcript, not only the top score.
         passed = _passed_candidates(candidates, speaker)
         if passed:
-            rows = [
-                _person_row(str(item.get("label")), item.get("confidence"), include_confidence=include_confidence)
-                for item in passed
+            primary = passed[0]
+            notes.append(
+                "Speaker: "
+                + _person_row(
+                    str(primary.get("label")),
+                    primary.get("confidence"),
+                    include_confidence=include_confidence,
+                )
+            )
+            others = [
+                _person_row(
+                    str(item.get("label")),
+                    item.get("confidence"),
+                    include_confidence=include_confidence,
+                )
+                for item in passed[1:]
             ]
+            if others:
+                notes.append("Also matched: " + ", ".join(others))
         elif speaker:
-            rows.append(_person_row(speaker, confidence, include_confidence=include_confidence))
-    elif include_confidence and speaker:
-        pct = _pct(confidence)
-        if pct:
-            rows.append(pct)
-
-    blocks: list[list[str]] = []
-    if rows:
-        named = bool(include_candidates or (tag_speaker and (speaker or rows)))
-        if named and include_confidence:
-            title = "[speaker|confidence]"
-        elif named:
-            title = "[speaker]"
-        else:
-            title = "[confidence]"
-        blocks.append([title, *rows])
+            notes.append(
+                "Speaker: "
+                + _person_row(speaker, confidence, include_confidence=include_confidence)
+            )
 
     if include_sound_events:
         sounds = _sound_rows(sound_events, include_confidence=include_confidence)
         if sounds:
-            blocks.append([SOUNDS_MARK, *sounds])
+            notes.append("Sounds: " + ", ".join(sounds))
 
-    if not blocks:
+    if not notes:
         return text
 
-    header = "\n\n".join("\n".join(block) for block in blocks)
     body = text.strip()
     if not body:
-        return header
-    return header + "\n\n" + TRANSCRIPT_MARK + "\n" + body
+        return "\n".join(notes)
+    return body + "\n\n" + "\n".join(notes)

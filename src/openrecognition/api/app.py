@@ -1,5 +1,7 @@
 """FastAPI application factory."""
 
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,41 +17,73 @@ from openrecognition.api.errors import (
     audio_decode_error_handler,
     http_exception_handler,
 )
+from openrecognition.api.openapi import configure_openapi
 from openrecognition.api.request_logging import RequestLoggingMiddleware
-from openrecognition.proxy_headers import ForwardedProxyMiddleware
-from openrecognition.inference.audio_gate import AudioDecodeError
 from openrecognition.api.routes import (
     admin,
-    models_admin,
     auth_routes,
     capabilities,
-    groups,
     console,
     enrollments,
     events,
     gallery_routes,
+    groups,
     health,
+    integrations,
     jobs,
     metrics,
+    models_admin,
+    oauth,
     presence,
     recognize,
-    integrations,
+    setup,
     webhooks_routes,
 )
-from openrecognition.api.openapi import configure_openapi
 from openrecognition.api.routes import docs as docs_routes
 from openrecognition.app_state import AppState
 from openrecognition.config import settings
+from openrecognition.inference.audio_gate import AudioDecodeError
+from openrecognition.integrator.mcp.http import McpHttpMiddleware, build_http_mcp
+from openrecognition.proxy_headers import ForwardedProxyMiddleware
+
+logger = logging.getLogger(__name__)
+
+
+async def _idle_unload_loop(state: AppState) -> None:
+    """Drop unused ORT sessions after the configured idle timeout."""
+    while True:
+        await asyncio.sleep(30)
+        try:
+            state.pool.unload_idle()
+        except Exception:  # noqa: BLE001
+            logger.exception("Idle model unload failed")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state = AppState.create(settings)
     app.state.app_state = state
+    app.state.mcp_http = None
+    mcp_manager = None
+    built = build_http_mcp(state, app)
+    if built:
+        app.state.mcp_http, mcp_manager = built
+    idle_task = asyncio.create_task(_idle_unload_loop(state))
     await state.wyoming.start(state)
-    yield
-    await state.wyoming.stop()
-    state.mqtt.disconnect()
+    try:
+        if mcp_manager is not None:
+            async with mcp_manager.run():
+                yield
+        else:
+            yield
+    finally:
+        idle_task.cancel()
+        try:
+            await idle_task
+        except asyncio.CancelledError:
+            pass
+        await state.wyoming.stop()
+        state.mqtt.disconnect()
 
 
 def create_app() -> FastAPI:
@@ -94,9 +128,11 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(auth_routes.router)
+    app.include_router(oauth.router)
     app.include_router(groups.router)
     app.include_router(capabilities.router)
     app.include_router(console.router)
+    app.include_router(setup.router)
     app.include_router(enrollments.router)
     app.include_router(recognize.router)
     app.include_router(integrations.router)
@@ -140,16 +176,23 @@ def create_app() -> FastAPI:
             "openapi.json",
             "api/",
             "assets/",
+            "mcp/",
+            "oauth/",
+            ".well-known/",
         )
+        _SPA_EXCLUDE_EXACT = {"mcp", "authorize", "token", "register", "revoke"}
 
         @app.get("/{full_path:path}")
         def spa_fallback(full_path: str):
-            if any(full_path.startswith(prefix) for prefix in _SPA_EXCLUDE):
+            if full_path in _SPA_EXCLUDE_EXACT or any(
+                full_path.startswith(prefix) for prefix in _SPA_EXCLUDE
+            ):
                 raise HTTPException(status_code=404)
             asset = web_dist / full_path
             if asset.is_file():
                 return FileResponse(asset)
             return _spa_index()
 
+    app.add_middleware(McpHttpMiddleware)
     app.add_middleware(ForwardedProxyMiddleware)
     return app

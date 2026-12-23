@@ -5,6 +5,7 @@ from openrecognition.integrator.mcp.scopes import (
     resolve_mcp_resources,
     resolve_mcp_tools,
     scopes_from_tool_names,
+    tool_names,
     validate_mcp_tools_fit_rest_scopes,
 )
 
@@ -45,7 +46,7 @@ def test_empty_allowlist_disables_mcp():
 
 def test_null_allowlist_all_in_scope():
     tools = resolve_mcp_tools(["read"], None)
-    assert len(tools) == 4
+    assert len(tools) == len(tool_names(["read"]))
 
 
 def test_scopes_derived_from_tools():

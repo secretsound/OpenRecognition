@@ -1092,6 +1092,7 @@ onMounted(() => {
             <strong>{{ status.hardware.label }}</strong>
             <p class="cell-meta">
               {{ status.hardware.cpu_count }} cores · {{ memoryText(status.hardware.memory_mb) }}
+              <template v-if="status.hardware.accelerator"> · {{ status.hardware.accelerator }}</template>
               <template v-if="status.hardware.override"> · override</template>
             </p>
           </div>
@@ -1336,7 +1337,7 @@ onMounted(() => {
 
         <h3 class="subhead">How hard the files work</h3>
         <p class="hint">
-          Automatic uses up to four CPU cores. Set a number from 1 to 8 when this machine should work harder or leave more room for other programs.
+          Automatic uses up to four of the CPU cores available to this container. Set a number from 1 to 8 when this machine should work harder or leave more room for other programs.
         </p>
         <div class="inference-controls">
           <NInputNumber v-model:value="threadDraft" :min="1" :max="8" :step="1" />

@@ -22,7 +22,7 @@ Docker is the fast way in. On a new data volume the console asks you to create t
 docker compose up --build
 ```
 
-The gallery stays in `/data` and model weights stay in `/models`. Either mount can be a NAS share. The published image is [`ghcr.io/secretsound/openrecognition`](https://github.com/secretsound/OpenRecognition/pkgs/container/openrecognition).
+The gallery stays in `/data` and model weights stay in `/models`. Either mount can be a NAS share. The published image is [`ghcr.io/secretsound/openrecognition`](https://github.com/secretsound/OpenRecognition/pkgs/container/openrecognition). That default image runs on CPU. NVIDIA hosts can use the `-cuda` tags and `--gpus all`.
 
 ```bash
 docker pull ghcr.io/secretsound/openrecognition:dev
@@ -48,6 +48,7 @@ From Python 3.12: `pip install -e .`, then `openrecognition bootstrap` and `open
 | [Architecture](docs/architecture.md) | How a request moves through the service |
 | [Deployment tiers](docs/deployment-tiers.md) | `edge`, `standard`, and `home` packs |
 | [Frigate](docs/integrations/frigate.md) | Snapshot URL ingest |
+| [MCP](docs/integrations/mcp.md) | Assistants, Bifrost, HTTP headers, and OAuth sign-in |
 | [Container image](docker/README.md) | Run the image, mounts, environment variables |
 | [Web UI](src/web/README.md) | Console development |
 

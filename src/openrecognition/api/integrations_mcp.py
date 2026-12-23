@@ -106,4 +106,8 @@ def mcp_settings_out(
             if not available
             else None
         ),
+        "http_url": f"{base}/mcp",
+        "oauth_enabled": True,
+        "header_auth": True,
+        "public_url_configured": bool((getattr(state.settings, "public_url", "") or "").strip()),
     }

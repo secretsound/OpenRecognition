@@ -11,14 +11,20 @@ def test_admin_gets_all_tools():
     names = tool_names(["admin"])
     assert "get_health" in names
     assert "enroll_from_paths" in names
-    assert len(names) == 9
+    assert "get_setup" in names
+    assert "download_models" in names
+    from openrecognition.integrator.mcp.catalog import MCP_TOOLS
+
+    assert len(names) == len(MCP_TOOLS)
 
 
 def test_read_only_subset():
     names = tool_names(["read"])
     assert "list_enrollments" in names
+    assert "get_setup" in names
     assert "audio_gate" not in names
     assert "enroll_from_paths" not in names
+    assert "download_models" not in names
 
 
 def test_recognize_scope():

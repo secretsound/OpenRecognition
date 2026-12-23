@@ -26,4 +26,14 @@ def test_catalog_has_expected_tools():
     names = {t["name"] for t in MCP_TOOLS}
     assert "audio_gate" in names
     assert "enroll_from_paths" in names
+    assert "get_setup" in names
+    assert "recommend_setup" in names
+    assert "recognize_video" in names
     assert SUGGESTED_MCP_SCOPES == ["read", "recognize", "enroll"]
+
+
+def test_every_catalog_tool_has_handler():
+    from openrecognition.integrator.mcp import handlers
+
+    for tool in MCP_TOOLS:
+        assert hasattr(handlers, tool["name"])

@@ -22,7 +22,9 @@ def l2_normalize(vec: np.ndarray) -> np.ndarray:
 
 def run_session(session: Any, feeds: dict[str, np.ndarray]) -> list[np.ndarray]:
     input_names = {i.name for i in session.get_inputs()}
-    filtered = {k: v for k, v in feeds.items() if k in input_names}
+    filtered = {
+        k: np.ascontiguousarray(v) for k, v in feeds.items() if k in input_names
+    }
     outputs = session.run(None, filtered)
     return outputs
 

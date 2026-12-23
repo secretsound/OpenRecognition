@@ -119,7 +119,12 @@ def auth_me(
         raise unauthorized()
     scopes = auth.get("scopes") or []
     tools, resources = _mcp_access(scopes)
-    credential_type = "session" if auth.get("user_id") else "api_key"
+    if auth.get("oauth"):
+        credential_type = "oauth"
+    elif auth.get("user_id"):
+        credential_type = "session"
+    else:
+        credential_type = "api_key"
     user_id = auth.get("user_id")
     role = auth.get("role") or role_from_scopes(scopes)
     groups = state.groups.briefs_for_user(user_id) if user_id else []

@@ -26,6 +26,7 @@ def health(request: Request, state: AppState = Depends(get_state)):
         "version": __version__,
         "hardware": state.hardware_info(),
         "models": state.pool.list_models(),
+        "loaded_sessions": state.pool.loaded_session_names(),
         "inference": state.inference_policy.status(),
         "maintenance": state.maintenance_mode,
         "documentation": docs,

@@ -28,6 +28,27 @@ def _metrics_token(presented: str, expected: str) -> bool:
     return secrets.compare_digest(presented.encode(), token.encode())
 
 
+def _oauth_auth(state: AppState, raw: str) -> dict | None:
+    token = state.oauth.load_token(raw, "access")
+    if not token:
+        return None
+    user = state.sessions.get_user(token["user_id"])
+    if not user:
+        return None
+    role = state.sessions.effective_role(user["id"], user["role"])
+    scopes = list(token.get("scopes") or []) or state.groups.scopes_for_user(
+        user["id"], user["role"]
+    )
+    return {
+        "scopes": scopes,
+        "name": user["username"],
+        "user_id": user["id"],
+        "role": role,
+        "oauth": True,
+        "client_id": token["client_id"],
+    }
+
+
 def _extract_key(
     authorization: str | None,
     x_api_key: str | None,
@@ -66,6 +87,9 @@ async def get_auth(
         auth = state.api_keys.authenticate(raw)
         if auth:
             return {**auth, "role": role_from_scopes(auth.get("scopes"))}
+        oauth = _oauth_auth(state, raw)
+        if oauth:
+            return oauth
         raise unauthorized()
     if request.url.path in ("/health", "/health/live", "/health/ready"):
         return None
@@ -88,7 +112,7 @@ def require_reader(request: Request, state: AppState) -> None:
         return
     raw = _extract_key(request.headers.get("authorization"), request.headers.get("x-api-key"))
     if raw:
-        auth = state.api_keys.authenticate(raw)
+        auth = state.api_keys.authenticate(raw) or _oauth_auth(state, raw)
         if not auth:
             raise unauthorized()
         scopes = auth.get("scopes") or []

@@ -44,8 +44,33 @@ Weight downloads from the console go to `/models`, so they survive a new contain
 | `dev` | Newest manual build |
 | `sha-<commit>` | That commit |
 | `0.1.0`, `0.1`, `latest` | GitHub releases. `latest` moves on a stable release. |
+| `dev-cuda`, `sha-<commit>-cuda` | Optional NVIDIA build |
+| `0.1.0-cuda`, `0.1-cuda`, `latest-cuda` | NVIDIA release tags. `latest-cuda` moves on a stable release. |
 
-`linux/amd64` and `linux/arm64`.
+The default image is `linux/amd64` and `linux/arm64` and runs on CPU. The `-cuda` tags are `linux/amd64` only.
+
+## NVIDIA GPU
+
+Keep the default image unless the host has an NVIDIA GPU and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). The CUDA image includes ONNX Runtime GPU. Pass the GPU into the container:
+
+```bash
+docker pull ghcr.io/secretsound/openrecognition:dev-cuda
+
+docker run -d --name openrecognition \
+  --gpus all \
+  --publish 8080:8080 \
+  --volume openrecognition-data:/data \
+  --volume openrecognition-models:/models \
+  ghcr.io/secretsound/openrecognition:dev-cuda
+```
+
+Compose overlay:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+```
+
+`/health` reports `hardware.accelerator`. A working GPU shows `cuda`. If the toolkit or driver is missing, the process falls back to CPU.
 
 ## Environment
 
@@ -67,7 +92,8 @@ Every variable uses the prefix `OPENRECOGNITION_`. The image already sets the pa
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `60` | Sign-in attempts per minute |
 | `ENROLLMENT_MEDIA_RETENTION` | `embeddings_only` | `embeddings_only` or `keep` |
 | `MAINTENANCE_MODE` | `false` | Refuse recognition while you change models or data |
-| `MODEL_IDLE_UNLOAD_MINUTES` | `0` | Unload unused ONNX sessions after this many minutes. `0` keeps them loaded. |
+| `MODEL_IDLE_UNLOAD_MINUTES` | `0` | Unload unused ONNX sessions after this many minutes. `0` keeps them loaded. A Pi-class machine uses `10` when this variable and the console have not set a value. |
+| `ORT_PROVIDERS` | `auto` | `auto`, or a comma-separated list such as `cuda,cpu` or `openvino,cpu`. |
 
 ### Wyoming
 
@@ -81,7 +107,7 @@ Off until you set `WYOMING_ENABLED=true`. Publish `10301` when you turn it on.
 | `WYOMING_MIN_CONFIDENCE` | `0.75` | Speaker match threshold |
 | `WYOMING_REQUIRE_SPEAKER_MATCH` | `true` | Hold audio until a speaker matches |
 | `WYOMING_BLOCK_ON_GATE_REJECT` | `true` | Drop audio the gate rejects |
-| `WYOMING_TAG_SPEAKER` | `false` | Prefix the transcript with the speaker name |
+| `WYOMING_TAG_SPEAKER` | `false` | Append speaker notes after the spoken words |
 | `WYOMING_ZEROCONF_ENABLED` | `true` | Advertise over mDNS |
 | `WYOMING_ZEROCONF_NAME` | `openrecognition` | Name shown in discovery |
 | `WYOMING_ADVERTISE_HOST` | empty | LAN address to advertise when mDNS would otherwise publish a container address |

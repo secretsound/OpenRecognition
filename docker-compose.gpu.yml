@@ -1,0 +1,7 @@
+services:
+  openrecognition:
+    image: ${OPENRECOGNITION_IMAGE:-openrecognition:cuda}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.cuda
+    gpus: all

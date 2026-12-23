@@ -42,12 +42,18 @@ def compute_fbank(
     opts.frame_opts.frame_shift_ms = frame_shift_ms
 
     fbank = knf.OnlineFbank(opts)
-    fbank.accept_waveform(16000, scaled.tolist())
+    waveform = np.ascontiguousarray(scaled, dtype=np.float32)
+    try:
+        fbank.accept_waveform(16000, waveform)
+    except TypeError:
+        fbank.accept_waveform(16000, waveform.tolist())
     n = fbank.num_frames_ready
     if n < 1:
         return np.zeros((1, num_mel_bins), dtype=np.float32)
-    mat = np.stack([np.array(fbank.get_frame(i), dtype=np.float32) for i in range(n)])
-    mat = mat - np.mean(mat, axis=0, keepdims=True)
+    mat = np.empty((n, num_mel_bins), dtype=np.float32)
+    for i in range(n):
+        mat[i] = fbank.get_frame(i)
+    mat -= np.mean(mat, axis=0, keepdims=True)
     return mat
 
 

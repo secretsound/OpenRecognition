@@ -431,6 +431,10 @@ class McpIntegrationOut(BaseModel):
     host_config_json: str
     host_config_hints: list[McpHostConfigHintOut]
     install_hint: str | None = None
+    http_url: str = ""
+    oauth_enabled: bool = True
+    header_auth: bool = True
+    public_url_configured: bool = False
 
 
 class GroupBriefOut(BaseModel):
@@ -831,6 +835,9 @@ class HardwareOut(BaseModel):
     cpu_count: int
     memory_mb: int
     arch: str = ""
+    execution_providers: list[str] = Field(default_factory=list)
+    available_providers: list[str] = Field(default_factory=list)
+    accelerator: str = "cpu"
 
 
 class ThreadsOut(BaseModel):
@@ -978,6 +985,37 @@ class ConsoleOverviewOut(BaseModel):
     has_recognition: bool
     hardware: str
     models: dict[str, str] = Field(default_factory=dict)
+
+
+class SetupChecklistItem(BaseModel):
+    id: str
+    status: str
+    summary: str
+
+
+class SetupRecommendation(BaseModel):
+    id: str
+    priority: int
+    title: str
+    detail: str
+    required_scope: str
+    mcp_tool: str | None = None
+    mcp_args: dict[str, Any] = Field(default_factory=dict)
+
+
+class SetupOut(BaseModel):
+    ready: bool
+    hardware: dict[str, Any]
+    inference: dict[str, Any] | None = None
+    models_ready: bool
+    loaded_models: dict[str, str] = Field(default_factory=dict)
+    models: dict[str, Any]
+    library: dict[str, Any]
+    integrations: dict[str, Any]
+    recognition: dict[str, Any]
+    checklist: list[SetupChecklistItem]
+    recommendations: list[SetupRecommendation]
+    next_steps: list[str] = Field(default_factory=list)
 
 
 class ErrorBody(BaseModel):

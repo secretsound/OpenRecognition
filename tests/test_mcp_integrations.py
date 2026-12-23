@@ -20,6 +20,9 @@ def test_integrations_mcp_endpoint(client, auth_headers):
     assert "openrecognition" in parsed["mcpServers"]
     assert parsed["mcpServers"]["openrecognition"]["args"] == ["mcp"]
     assert "<api-key>" in body["host_config_json"]
+    assert body["http_url"].endswith("/mcp")
+    assert body["oauth_enabled"] is True
+    assert body["header_auth"] is True
 
 
 def test_public_api_base_url_rewrites_wildcard():

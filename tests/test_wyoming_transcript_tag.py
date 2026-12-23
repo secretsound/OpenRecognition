@@ -1,4 +1,4 @@
-"""App-agnostic speaker prefix on STT transcripts."""
+"""Optional speaker notes on STT transcripts."""
 
 from openrecognition.integrator.wyoming.transcript_tag import (
     apply_speaker_tag,
@@ -28,6 +28,19 @@ def test_parse_case_insensitive():
     assert text == "hello"
 
 
+def test_parse_legacy_header_form():
+    tagged = (
+        "[speaker|confidence]\n"
+        "Luke: 92%\n"
+        "\n"
+        "[transcript]\n"
+        "turn on the kitchen lights"
+    )
+    speaker, text = parse_speaker_tag(tagged)
+    assert speaker == "Luke"
+    assert text == "turn on the kitchen lights"
+
+
 def test_tag_transcript_disabled():
     assert tag_transcript_text("hello", enabled=False, speaker="Luke") == "hello"
 
@@ -41,9 +54,10 @@ def test_tag_transcript_matched():
     speaker, text = parse_speaker_tag(out)
     assert speaker == "Luke"
     assert text == "turn on the lights"
+    assert out == "turn on the lights\n\nSpeaker: Luke"
 
 
-def test_format_transcript_header_then_blank_line_then_stt():
+def test_format_transcript_spoken_words_then_notes():
     out = format_transcript_message(
         "turn on the kitchen lights",
         speaker="Luke",
@@ -58,12 +72,9 @@ def test_format_transcript_header_then_blank_line_then_stt():
         include_candidates=True,
     )
     assert out == (
-        "[speaker|confidence]\n"
-        "Luke: 92%\n"
-        "Ada: 41%\n"
+        "turn on the kitchen lights\n"
         "\n"
-        "[transcript]\n"
-        "turn on the kitchen lights"
+        "Speakers: Luke (92%), Ada (41%)"
     )
     speaker, text = parse_speaker_tag(out)
     assert speaker == "Luke"
@@ -76,7 +87,7 @@ def test_format_transcript_candidates_only():
         candidates=[{"label": "Luke", "confidence": 0.8}, {"label": "Ada", "confidence": 0.5}],
         include_candidates=True,
     )
-    assert out == "[speaker]\nLuke\nAda\n\n[transcript]\nhello"
+    assert out == "hello\n\nSpeakers: Luke, Ada"
     speaker, text = parse_speaker_tag(out)
     assert speaker == "Luke"
     assert text == "hello"
@@ -96,12 +107,10 @@ def test_format_transcript_includes_everyone_who_passed():
         include_confidence=True,
     )
     assert out == (
-        "[speaker|confidence]\n"
-        "test: 56%\n"
-        "Luke: 49%\n"
+        "Can you tell who's talking right now?\n"
         "\n"
-        "[transcript]\n"
-        "Can you tell who's talking right now?"
+        "Speaker: test (56%)\n"
+        "Also matched: Luke (49%)"
     )
     speaker, text = parse_speaker_tag(out)
     assert speaker == "test"
@@ -114,7 +123,7 @@ def test_format_transcript_speaker_only():
         speaker="Luke",
         tag_speaker=True,
     )
-    assert out == "[speaker]\nLuke\n\n[transcript]\nhello"
+    assert out == "hello\n\nSpeaker: Luke"
 
 
 def test_format_transcript_skips_confidence_when_nobody_matches():
@@ -128,14 +137,14 @@ def test_format_transcript_skips_confidence_when_nobody_matches():
     assert out == "What's the weather tomorrow?"
 
 
-def test_format_transcript_confidence_only():
+def test_format_transcript_confidence_alone_leaves_text_unchanged():
     out = format_transcript_message(
         "hello",
         speaker="Luke",
         confidence=0.92,
         include_confidence=True,
     )
-    assert out == "[confidence]\n92%\n\n[transcript]\nhello"
+    assert out == "hello"
 
 
 def test_format_transcript_unchanged_without_toggles():
@@ -157,15 +166,10 @@ def test_format_transcript_includes_sound_events():
         include_sound_events=True,
     )
     assert out == (
-        "[speaker|confidence]\n"
-        "Luke: 92%\n"
+        "turn on the kitchen lights\n"
         "\n"
-        "[sounds]\n"
-        "bark: 81%\n"
-        "glass break: 44%\n"
-        "\n"
-        "[transcript]\n"
-        "turn on the kitchen lights"
+        "Speaker: Luke (92%)\n"
+        "Sounds: bark (81%), glass break (44%)"
     )
     speaker, text = parse_speaker_tag(out)
     assert speaker == "Luke"
@@ -178,4 +182,4 @@ def test_format_transcript_sounds_only():
         sound_events=[{"label": "doorbell", "confidence": 0.7}],
         include_sound_events=True,
     )
-    assert out == "[sounds]\ndoorbell\n\n[transcript]\nhello"
+    assert out == "hello\n\nSounds: doorbell"

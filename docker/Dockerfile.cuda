@@ -1,0 +1,84 @@
+# syntax=docker/dockerfile:1
+
+# Optional NVIDIA image. The default pull stays docker/Dockerfile.edge (CPU,
+# linux/amd64 and linux/arm64). This file is linux/amd64 and needs the NVIDIA
+# Container Toolkit plus `--gpus all` at run time.
+
+# Build Vue admin UI
+FROM node:22-alpine AS web-builder
+WORKDIR /build
+COPY src/web/package.json src/web/package-lock.json ./
+RUN npm ci --legacy-peer-deps
+COPY src/web/ ./
+RUN npm run build
+
+# Static ffmpeg/ffprobe. Debian's ffmpeg package installs ~190 libraries
+# (LLVM, Mesa, SDL, X11): a slow unpack under emulation and about 400MB.
+FROM mwader/static-ffmpeg:8.1.1 AS ffmpeg
+
+# CUDA 12 + cuDNN runtime. The NVIDIA toolkit injects the driver; the image
+# still has to carry the CUDA and cuDNN libraries ONNX Runtime GPU loads.
+ARG CUDA_IMAGE=nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
+FROM ${CUDA_IMAGE}
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    libsndfile1 \
+    python3 \
+    python3-pip \
+    python-is-python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg /ffprobe /usr/local/bin/ffprobe
+
+WORKDIR /app
+
+COPY pyproject.toml ./
+RUN --mount=type=bind,from=ghcr.io/astral-sh/uv:0.13.5,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=cache,target=/root/.cache/uv \
+    uv pip compile pyproject.toml --only-binary :all: --no-header --output-file /tmp/requirements.txt \
+    && UV_LINK_MODE=copy UV_SYSTEM_PYTHON=1 UV_BREAK_SYSTEM_PACKAGES=1 \
+       uv pip install --system --only-binary :all: --requirement /tmp/requirements.txt \
+    && UV_LINK_MODE=copy UV_SYSTEM_PYTHON=1 UV_BREAK_SYSTEM_PACKAGES=1 \
+       uv pip uninstall --system onnxruntime \
+    && UV_LINK_MODE=copy UV_SYSTEM_PYTHON=1 UV_BREAK_SYSTEM_PACKAGES=1 \
+       uv pip install --system --only-binary :all: "onnxruntime-gpu>=1.19.0" \
+    && rm /tmp/requirements.txt
+
+COPY README.md ./
+COPY src ./src/
+RUN --mount=type=bind,from=ghcr.io/astral-sh/uv:0.13.5,source=/uv,target=/usr/local/bin/uv \
+    UV_LINK_MODE=copy UV_SYSTEM_PYTHON=1 UV_BREAK_SYSTEM_PACKAGES=1 \
+    uv pip install --system --no-deps . \
+    && python -c "import uvicorn, fastapi, onnxruntime; import openrecognition; print('build ok')" \
+    && ffmpeg -hide_banner -version \
+    && ffprobe -hide_banner -version
+
+COPY --from=web-builder /build/dist ./web/dist/
+
+COPY docker/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+ENV OPENRECOGNITION_HOST=0.0.0.0 \
+    OPENRECOGNITION_PORT=8080 \
+    OPENRECOGNITION_DATA_DIR=/data \
+    OPENRECOGNITION_MODELS_DIR=/models \
+    OPENRECOGNITION_MODEL_PACKS_DIR=/models \
+    OPENRECOGNITION_WEB_DIST=/app/web/dist
+
+VOLUME /data /models
+
+LABEL org.opencontainers.image.title="OpenRecognition CUDA" \
+    org.opencontainers.image.description="Self-hosted voice, face, and object recognition with ONNX Runtime CUDA. Mount /data and /models. The console listens on port 8080." \
+    org.opencontainers.image.source="https://github.com/secretsound/OpenRecognition" \
+    org.opencontainers.image.url="https://github.com/secretsound/OpenRecognition" \
+    org.opencontainers.image.documentation="https://github.com/secretsound/OpenRecognition/blob/main/docker/README.md" \
+    org.opencontainers.image.licenses="Apache-2.0"
+
+EXPOSE 8080 10301/tcp
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["openrecognition", "serve"]

@@ -244,6 +244,73 @@ async def test_wyoming_handler_cancels_upstream_when_speaker_is_not_matched():
     assert written.data["text"] == ""
 
 
+@pytest.mark.asyncio
+async def test_wyoming_handler_identifies_two_utterances_at_once():
+    import threading
+    import time
+
+    from openrecognition.integrator.wyoming.handler import SpeakerProxyHandler
+
+    active = 0
+    max_active = 0
+    guard = threading.Lock()
+
+    def slow_identify(*_args, **_kwargs):
+        nonlocal active, max_active
+        with guard:
+            active += 1
+            max_active = max(max_active, active)
+        time.sleep(0.15)
+        with guard:
+            active -= 1
+        return UtteranceResult(
+            gate="accept",
+            accepted=True,
+            label="Luke",
+            confidence=0.9,
+        )
+
+    def make_handler():
+        handler = SpeakerProxyHandler(
+            wyoming_info=AsyncMock(),
+            app_state=AsyncMock(),
+            upstream_uri="tcp://127.0.0.1:10300",
+            block_on_gate_reject=False,
+            require_speaker_match=False,
+            reader=AsyncMock(),
+            writer=AsyncMock(),
+        )
+        handler._pcm = b"\x00\x01" * 8000
+        handler.write_event = AsyncMock()
+        handler.app_state.recognition_logs = AsyncMock()
+        return handler
+
+    with (
+        patch(
+            "openrecognition.integrator.wyoming.handler.gate_utterance",
+            return_value=GatedAudio(wav=b"wav", gate="accept"),
+        ),
+        patch(
+            "openrecognition.integrator.wyoming.handler.identify_wav",
+            side_effect=slow_identify,
+        ),
+        patch(
+            "openrecognition.integrator.wyoming.handler.forward_pcm_to_upstream",
+            new_callable=AsyncMock,
+            return_value=UpstreamTranscript(text="hello", language="en"),
+        ),
+        patch(
+            "openrecognition.integrator.wyoming.handler.log_wyoming_utterance",
+        ),
+    ):
+        await asyncio.gather(
+            make_handler()._finish_utterance(),
+            make_handler()._finish_utterance(),
+        )
+
+    assert max_active >= 2
+
+
 def test_wyoming_info_advertises_protocol_preferences():
     pytest.importorskip("wyoming")
     from openrecognition.integrator.wyoming.info import WYOMING_ASR_PROGRAM, build_wyoming_info

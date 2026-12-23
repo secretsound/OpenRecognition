@@ -5,6 +5,7 @@ from typing import Any
 
 from openrecognition.auth.groups import GroupStore
 from openrecognition.auth.keys import ApiKeyService
+from openrecognition.auth.oauth_store import OAuthStore
 from openrecognition.auth.rate_limit import LoginRateLimiter
 from openrecognition.auth.sessions import SessionService
 from openrecognition.bootstrap import run_bootstrap
@@ -38,6 +39,7 @@ class AppState:
     gallery: GalleryStore
     api_keys: ApiKeyService
     sessions: SessionService
+    oauth: OAuthStore
     groups: GroupStore
     pool: ModelSessionPool
     inference_policy: InferencePolicy
@@ -248,6 +250,9 @@ class AppState:
             "cpu_count": detected["cpu_count"],
             "memory_mb": detected["memory_mb"],
             "arch": detected["arch"],
+            "execution_providers": detected.get("execution_providers") or [],
+            "available_providers": detected.get("available_providers") or [],
+            "accelerator": detected.get("accelerator") or "cpu",
         }
 
     def thread_info(self) -> dict[str, Any]:
@@ -265,6 +270,8 @@ class AppState:
 
     def apply_threads(self) -> None:
         self.pool.set_intra_op_threads(int(self.thread_info()["value"]))
+        if self.inference_policy.backend != "heuristic":
+            self.pool.warmup_active()
 
     def resolve_embedding_model_version(self, modality: str, enrollment_type: str) -> str:
         """Model version used for new enrollments given pack + inference backend."""
@@ -291,6 +298,7 @@ class AppState:
         gallery = GalleryStore(db, settings.data_dir)
         api_keys = ApiKeyService(db)
         sessions = SessionService(db, settings.session_ttl_minutes)
+        oauth = OAuthStore(db)
         groups = GroupStore(db)
         sessions.groups = groups
         pool = ModelSessionPool(
@@ -307,6 +315,7 @@ class AppState:
             gallery=gallery,
             api_keys=api_keys,
             sessions=sessions,
+            oauth=oauth,
             groups=groups,
             pool=pool,
             inference_policy=policy,
@@ -347,16 +356,42 @@ class AppState:
             maintenance_mode=settings.maintenance_mode,
         )
         state._runtime_store = RuntimeSettingsStore(settings.data_dir / "runtime_settings.json")
-        state.apply_runtime_snapshot(state._runtime_store.load())
-        apply_runtime_logging(settings)
-        capture_boot_state(settings)
-        state.gallery.set_version_resolver(state.resolve_embedding_model_version)
         from openrecognition.gallery.model_registry import bind_active
 
         bind_active(state.pool, state.db)
+        saved = state._runtime_store.load()
+        state.apply_runtime_snapshot(saved)
+        from openrecognition.hardware import (
+            default_idle_unload_minutes,
+            detect_hardware,
+            idle_unload_is_explicit,
+        )
+
+        idle_minutes = default_idle_unload_minutes(
+            detect_hardware()["tier"],
+            settings.model_idle_unload_minutes,
+            explicit=idle_unload_is_explicit(saved),
+        )
+        settings.model_idle_unload_minutes = idle_minutes
+        state.pool.idle_unload_minutes = idle_minutes
+        apply_runtime_logging(settings)
+        capture_boot_state(settings)
+        state.gallery.set_version_resolver(state.resolve_embedding_model_version)
         state.apply_threads()
+        if state.inference_policy.backend != "heuristic":
+            state.pool.warmup_active()
         state.mqtt.connect()
         return state
+
+    def reload_models(self) -> None:
+        """Drop loaded sessions, rebind the active catalog, and warm those files."""
+        from openrecognition.gallery.model_registry import bind_active
+
+        self.pool.drop_all_sessions()
+        bind_active(self.pool, self.db)
+        self.pool.load()
+        if self.inference_policy.backend != "heuristic":
+            self.pool.warmup_active()
 
     def video_limits(self) -> dict[str, int | list[int]]:
         s = self.settings
@@ -390,6 +425,7 @@ class AppState:
                 "/v1/audio/gate",
                 "/v1/enrollments",
                 "/v1/console/overview",
+                "/v1/setup",
                 "/v1/presence",
                 "/v1/events/stream",
                 "/v1/admin/logs",
@@ -397,6 +433,7 @@ class AppState:
                 "/v1/integrations/mqtt",
                 "/v1/integrations/wyoming",
                 "/v1/integrations/mcp",
+                "/mcp",
                 "/v1/auth/me",
                 "/v1/integrations/webhooks",
                 "/v1/jobs",

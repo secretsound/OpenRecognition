@@ -50,29 +50,75 @@ const HOSTS: { id: HostId; label: string; path: string; hint: string }[] = [
 const CAPABILITIES: Record<string, { label: string; hint: string; actions: Record<string, string> }> = {
   read: {
     label: "View",
-    hint: "Look through the library and see whether the server is ready.",
+    hint: "See what is set, what to do next, and who is in the library.",
     actions: {
+      get_setup: "See hardware, models, library quality, and connection status.",
+      recommend_setup: "Get the next setup steps.",
+      get_access: "See what this key is allowed to do.",
       get_health: "See if this server is ready.",
       get_capabilities: "See which kinds of recognition are turned on.",
+      get_overview: "See profiles that need attention and recent matches.",
       list_enrollments: "See people, pets, objects, and sounds in the library.",
+      get_enrollment: "Open one profile.",
+      list_samples: "See the samples on a profile.",
+      evaluate_enrollment: "Check whether a profile has enough usable samples.",
       get_presence: "See who was recognized recently.",
+      list_activity: "See recent recognition events.",
+      get_integrations: "See Wyoming, MQTT, and webhook status.",
+      discover_integrations: "Look for Home Assistant and speech-to-text on the network.",
+      test_wyoming_upstream: "Check the speech-to-text connection.",
+      test_home_assistant: "Check the Home Assistant URL.",
     },
   },
   recognize: {
     label: "Recognize",
-    hint: "Match a voice or a photo.",
+    hint: "Match a voice, photo, or video.",
     actions: {
       audio_gate: "Tell speech apart from other noise.",
       recognize_audio: "Recognize who is speaking.",
       recognize_image: "Recognize a face, pet, or object in a picture.",
       recognize_image_url: "Recognize a picture from a link, such as a camera snapshot.",
+      recognize_video: "Recognize people and sounds in a video clip.",
     },
   },
   enroll: {
     label: "Add",
-    hint: "Create a profile from files already on this server.",
+    hint: "Create a profile or add samples from files already on this server.",
     actions: {
       enroll_from_paths: "Add a person from photos or audio stored here.",
+      add_samples: "Add more samples to a profile that already exists.",
+    },
+  },
+  update: {
+    label: "Update",
+    hint: "Change a profile that already exists.",
+    actions: {
+      update_enrollment: "Rename a profile or change its match threshold.",
+      delete_sample: "Remove one sample from a profile.",
+    },
+  },
+  delete: {
+    label: "Delete",
+    hint: "Remove a profile from the library.",
+    actions: {
+      delete_enrollment: "Delete a profile.",
+    },
+  },
+  admin: {
+    label: "Full access",
+    hint: "Download models and change recognition or Home Assistant settings.",
+    actions: {
+      get_settings: "See recognition and idle-unload settings.",
+      update_settings: "Change match thresholds, inference, or idle unload.",
+      get_models: "See which models are suggested and which are in use.",
+      download_models: "Download the suggested model files.",
+      set_active_model: "Switch which downloaded model is in use.",
+      set_hardware_tier: "Override the detected machine size.",
+      update_wyoming: "Change Wyoming and Home Assistant Assist settings.",
+      update_mqtt: "Change the MQTT broker settings.",
+      test_mqtt: "Check the MQTT broker connection.",
+      create_webhook: "Send recognition events to a URL.",
+      delete_webhook: "Remove a webhook.",
     },
   },
 };
@@ -84,6 +130,16 @@ const host = ref<HostId>("cursor");
 const apiUrl = ref("");
 const showCreateKey = ref(false);
 const createdKey = ref<string | null>(null);
+
+const httpUrl = computed(() => {
+  const base = (apiUrl.value.trim() || info.value?.api_base_url || "http://127.0.0.1:8080").replace(/\/$/, "");
+  return `${base}/mcp`;
+});
+
+const headerExample = computed(() => {
+  const key = createdKey.value || "<api-key>";
+  return `Authorization: Bearer ${key}`;
+});
 
 const selectedHost = computed(() => HOSTS.find((item) => item.id === host.value) ?? HOSTS[0]);
 
@@ -111,7 +167,7 @@ const capabilityGroups = computed(() => {
   for (const tool of tools) {
     (byScope[tool.scope] ??= []).push(tool);
   }
-  return ["read", "recognize", "enroll"]
+  return ["read", "recognize", "enroll", "update", "delete", "admin"]
     .filter((scope) => byScope[scope]?.length && CAPABILITIES[scope])
     .map((scope) => {
       const capability = CAPABILITIES[scope]!;
@@ -148,13 +204,17 @@ async function load() {
   }
 }
 
-async function copyConfig() {
+async function copyText(value: string, label: string) {
   try {
-    await navigator.clipboard.writeText(configJson.value);
-    message.success("Copied setup");
+    await navigator.clipboard.writeText(value);
+    message.success(`Copied ${label}`);
   } catch {
     message.error("Clipboard unavailable");
   }
+}
+
+async function copyConfig() {
+  await copyText(configJson.value, "setup");
 }
 
 function onKeyCreated(payload: ApiKeyCreated) {
@@ -169,8 +229,8 @@ onMounted(load);
   <div class="int-panel">
     <header class="int-panel__header">
       <p class="int-panel__lead">
-        Let Cursor, Claude, or another assistant look people up and run a match.
-        Create a key, copy the setup, and paste it into that assistant.
+        Let Cursor, Claude, Bifrost, or another assistant see what is set, recommend the next setup step, and work with the library.
+        Remote gateways connect over HTTP. Local assistants can still run the command-line bridge.
       </p>
     </header>
 
@@ -181,7 +241,7 @@ onMounted(load);
         <div>
           <div class="conn-status__title">Assistant access</div>
           <p class="conn-status__hint">
-            The assistant calls this server with the key. Restart the assistant after you paste the setup.
+            Bifrost and other HTTP clients call <code>{{ httpUrl }}</code>. Local assistants can keep using the command-line setup below.
           </p>
         </div>
         <div class="conn-status__aside">
@@ -203,8 +263,8 @@ onMounted(load);
           <div>
             <h3 class="conn-block__title">What the assistant can do</h3>
             <p class="conn-block__desc">
-              The key you create turns these on. View and Recognize cover a typical assistant.
-              Add lets it create profiles.
+              The key you create turns these on. View lets it see setup status and recommend the next step.
+              Add, Update, and Full access let it change the library, models, and Home Assistant connections.
             </p>
           </div>
         </div>
@@ -222,9 +282,68 @@ onMounted(load);
       <section class="conn-block">
         <div class="conn-block__head">
           <div>
+            <h3 class="conn-block__title">HTTP connection</h3>
+            <p class="conn-block__desc">
+              Use this address in Bifrost or any client that talks MCP over HTTP.
+              Header auth sends a shared API key. OAuth lets each person sign in with their own OpenRecognition account.
+            </p>
+          </div>
+          <NButton @click="copyText(httpUrl, 'HTTP address')">
+            <template #icon>
+              <NIcon :component="CopyOutline" />
+            </template>
+            Copy address
+          </NButton>
+        </div>
+
+        <div class="conn-field">
+          <span class="conn-field__label">This server's address</span>
+          <p class="conn-field__hint">
+            Use the address Bifrost or the other machine will call. If that address is not the one shown here,
+            set Application URL under Settings.
+          </p>
+          <NInput v-model:value="apiUrl" placeholder="http://127.0.0.1:8080" />
+        </div>
+
+        <div class="conn-field">
+          <span class="conn-field__label">MCP URL</span>
+          <NCode class="conn-code" :code="httpUrl" language="text" word-wrap />
+        </div>
+
+        <div class="conn-field">
+          <span class="conn-field__label">Header auth</span>
+          <p class="conn-field__hint">
+            In Bifrost, choose HTTP and Headers. Send the API key as <code>Authorization: Bearer …</code>
+            or <code>X-API-Key</code>.
+          </p>
+          <NCode class="conn-code" :code="headerExample" language="text" word-wrap />
+        </div>
+
+        <div class="conn-field">
+          <span class="conn-field__label">OAuth sign-in</span>
+          <p class="conn-field__hint">
+            In Bifrost, choose HTTP and OAuth or Per-User OAuth. Leave client ID blank so Bifrost can register itself.
+            Each person then signs in with their OpenRecognition username and password.
+            If Bifrost runs on this network, add this host to Bifrost's OAuth private network allowlist.
+          </p>
+          <NAlert
+            v-if="!info.public_url_configured"
+            type="info"
+            title="Set Application URL for remote sign-in"
+            :bordered="false"
+          >
+            OAuth discovery uses the address the client called. Set Application URL in Settings when Bifrost reaches this server by a LAN name or HTTPS proxy.
+          </NAlert>
+        </div>
+      </section>
+
+      <section class="conn-block">
+        <div class="conn-block__head">
+          <div>
             <h3 class="conn-block__title">1. Create an API key</h3>
             <p class="conn-block__desc">
-              View and Recognize are enough for most assistants. Turn on Add only if it should create profiles.
+              Needed for header auth and for the local command-line bridge. View and Recognize are enough for lookup.
+              Turn on Add to create profiles, and Full access to download models or connect Home Assistant.
             </p>
           </div>
           <NButton type="primary" @click="showCreateKey = true">
@@ -240,14 +359,14 @@ onMounted(load);
           title="This key is shown once"
           :bordered="false"
         >
-          It is already filled into the setup below. Copy the setup before you leave this page.
+          It is already filled into the header example and the local setup below. Copy what you need before you leave this page.
         </NAlert>
       </section>
 
       <section class="conn-block">
         <div class="conn-block__head">
           <div>
-            <h3 class="conn-block__title">2. Paste setup into your assistant</h3>
+            <h3 class="conn-block__title">2. Local assistant setup</h3>
             <p class="conn-block__desc">{{ selectedHost.hint }}</p>
           </div>
           <NButton @click="copyConfig">
@@ -266,15 +385,6 @@ onMounted(load);
             :options="HOSTS.map((item) => ({ value: item.id, label: item.label }))"
           />
           <p class="conn-field__hint">Put the file at <code>{{ selectedHost.path }}</code>.</p>
-        </div>
-
-        <div class="conn-field">
-          <span class="conn-field__label">This server's address</span>
-          <p class="conn-field__hint">
-            Use <code>127.0.0.1</code> if the assistant runs on this computer. Use a LAN address
-            if it runs on another machine.
-          </p>
-          <NInput v-model:value="apiUrl" placeholder="http://127.0.0.1:8080" />
         </div>
 
         <div class="mcp-setup">

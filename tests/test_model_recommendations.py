@@ -48,15 +48,15 @@ def test_server_tier_follows_memory_and_cores(monkeypatch):
     monkeypatch.setattr("openrecognition.hardware.platform.machine", lambda: "x86_64")
 
     monkeypatch.setattr("openrecognition.hardware._memory_mb", lambda: 64 * 1024)
-    monkeypatch.setattr("openrecognition.hardware.os.cpu_count", lambda: 8)
+    monkeypatch.setattr("openrecognition.hardware.cpu_count", lambda: 8)
     assert detect_hardware()["tier"] == "server"
 
     monkeypatch.setattr("openrecognition.hardware._memory_mb", lambda: 24 * 1024)
-    monkeypatch.setattr("openrecognition.hardware.os.cpu_count", lambda: 16)
+    monkeypatch.setattr("openrecognition.hardware.cpu_count", lambda: 16)
     assert detect_hardware()["tier"] == "server"
 
     monkeypatch.setattr("openrecognition.hardware._memory_mb", lambda: 20 * 1024)
-    monkeypatch.setattr("openrecognition.hardware.os.cpu_count", lambda: 8)
+    monkeypatch.setattr("openrecognition.hardware.cpu_count", lambda: 8)
     assert detect_hardware()["tier"] == "desktop"
 
     monkeypatch.setattr("openrecognition.hardware._memory_mb", lambda: 12 * 1024)

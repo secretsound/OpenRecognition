@@ -30,7 +30,7 @@ const cards = [
   {
     id: "mcp",
     title: "MCP",
-    sentence: "Give Cursor, Claude, or another assistant a key so it can look up people and run a match.",
+    sentence: "Connect Cursor, Claude, Bifrost, or another assistant so it can see what is set, recommend the next step, and work with the library.",
   },
 ] as const;
 

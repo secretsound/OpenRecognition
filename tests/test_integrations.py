@@ -127,7 +127,7 @@ def test_wyoming_integration(client, auth_headers):
     assert "upstream_uri" in body
     assert body["require_speaker_match"] is False
     assert body["block_on_gate_reject"] is False
-    assert body["tag_speaker"] is True
+    assert body["tag_speaker"] is False
     assert body["include_confidence"] is True
     assert body["include_candidates"] is False
     assert body["include_sound_events"] is False

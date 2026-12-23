@@ -162,10 +162,11 @@ def reload_config(
     state: AppState = Depends(get_state),
     _auth=Depends(require_scope("admin")),
 ):
-    state.pool.load()
+    state.reload_models()
     return {
         "ok": True,
         "models": state.pool.list_models(),
+        "loaded_sessions": state.pool.loaded_session_names(),
         "inference": state.inference_policy.status(),
     }
 

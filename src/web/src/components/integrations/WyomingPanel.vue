@@ -84,7 +84,7 @@ const draft = ref<Draft>({
   home_assistant_url: "",
   require_speaker_match: false,
   block_on_gate_reject: false,
-  tag_speaker: true,
+  tag_speaker: false,
   include_confidence: true,
   include_candidates: false,
   include_sound_events: false,
@@ -117,41 +117,35 @@ const SAMPLE_SOUNDS = [
   { label: "glass break", confidence: 0.44 },
 ];
 
+function personLabel(label: string, confidence: number, showConfidence: boolean) {
+  return showConfidence ? `${label} (${Math.round(confidence * 100)}%)` : label;
+}
+
 const transcriptExample = computed(() => {
   const showName = draft.value.tag_speaker;
   const showConfidence = draft.value.include_confidence;
   const showCandidates = draft.value.include_candidates;
   const showSounds = draft.value.include_sound_events;
   const body = "turn on the kitchen lights";
-  if (!showName && !showConfidence && !showCandidates && !showSounds) return body;
+  if (!showName && !showCandidates && !showSounds) return body;
 
-  const blocks: string[] = [];
-  if (showName || showConfidence || showCandidates) {
-    let rows: string[];
-    if (showCandidates) {
-      rows = SAMPLE_SPEAKERS.map((item) =>
-        showConfidence ? `${item.label}: ${Math.round(item.confidence * 100)}%` : item.label,
-      );
-    } else if (showName) {
-      rows = [showConfidence ? "Luke: 92%" : "Luke"];
-    } else {
-      rows = ["92%"];
-    }
-    const named = showCandidates || showName;
-    const title = named && showConfidence
-      ? "[speaker|confidence]"
-      : named
-        ? "[speaker]"
-        : "[confidence]";
-    blocks.push(`${title}\n${rows.join("\n")}`);
+  const notes: string[] = [];
+  if (showCandidates) {
+    notes.push(
+      "Speakers: " +
+        SAMPLE_SPEAKERS.map((item) => personLabel(item.label, item.confidence, showConfidence)).join(", "),
+    );
+  } else if (showName) {
+    notes.push("Speaker: " + personLabel("Luke", 0.92, showConfidence));
   }
   if (showSounds) {
-    const rows = SAMPLE_SOUNDS.map((item) =>
-      showConfidence ? `${item.label}: ${Math.round(item.confidence * 100)}%` : item.label,
+    notes.push(
+      "Sounds: " +
+        SAMPLE_SOUNDS.map((item) => personLabel(item.label, item.confidence, showConfidence)).join(", "),
     );
-    blocks.push(`[sounds]\n${rows.join("\n")}`);
   }
-  return `${blocks.join("\n\n")}\n\n[transcript]\n${body}`;
+  if (!notes.length) return body;
+  return `${body}\n\n${notes.join("\n")}`;
 });
 
 const haConnectHost = computed(() => {
@@ -627,9 +621,11 @@ onMounted(async () => {
 
         <div class="conn-switch">
           <div class="conn-switch__copy">
-            <span class="conn-switch__label">Add the person's name</span>
+            <span class="conn-switch__label">Put speaker details in the transcript</span>
             <p class="conn-switch__hint">
-              Starts the message with a <code>[speaker]</code> block so Assist knows who spoke.
+              Leave this off for local Assist automations, and when the Home Assistant component
+              already tells the LLM who spoke. Turn it on only if the conversation agent can see
+              nothing except the transcript text.
             </p>
           </div>
           <NSwitch v-model:value="draft.tag_speaker" />
@@ -639,7 +635,7 @@ onMounted(async () => {
           <div class="conn-switch__copy">
             <span class="conn-switch__label">Add the confidence score</span>
             <p class="conn-switch__hint">
-              Adds a percent next to each name, such as <code>Luke: 92%</code>.
+              Adds a percent next to each name, such as <code>Luke (92%)</code>.
             </p>
           </div>
           <NSwitch v-model:value="draft.include_confidence" />
@@ -649,7 +645,7 @@ onMounted(async () => {
           <div class="conn-switch__copy">
             <span class="conn-switch__label">List every likely speaker</span>
             <p class="conn-switch__hint">
-              Lists the other close matches under the same block, not only the top person.
+              Lists the other close matches on a <code>Speakers:</code> line, not only the top person.
             </p>
           </div>
           <NSwitch v-model:value="draft.include_candidates" />
@@ -659,7 +655,7 @@ onMounted(async () => {
           <div class="conn-switch__copy">
             <span class="conn-switch__label">Add sound-event labels</span>
             <p class="conn-switch__hint">
-              Puts bark, glass break, doorbell, and similar labels in a <code>[sounds]</code> block
+              Adds bark, glass break, doorbell, and similar labels on a <code>Sounds:</code> line
               when YAMNet is installed on Models.
             </p>
           </div>
@@ -667,12 +663,12 @@ onMounted(async () => {
         </div>
 
         <div
-          v-if="draft.tag_speaker || draft.include_confidence || draft.include_candidates || draft.include_sound_events"
+          v-if="draft.tag_speaker || draft.include_candidates || draft.include_sound_events"
           class="conn-field"
         >
           <span class="conn-field__label">Example message</span>
           <p class="conn-field__hint">
-            Speaker and sound labels first. After a blank line, <code>[transcript]</code> marks the spoken words.
+            The spoken words stay first. Speaker and sound notes follow after a blank line.
           </p>
           <pre class="wh-json">{{ transcriptExample }}</pre>
         </div>

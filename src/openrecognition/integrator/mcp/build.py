@@ -16,7 +16,7 @@ from openrecognition.integrator.mcp.scopes import (
 from openrecognition.integrator.mcp.server import mcp_server_class
 
 
-def _bind_client(fn: Callable[..., Any], client: OpenRecognitionClient) -> Callable[..., Any]:
+def _bind_client(fn: Callable[..., Any], client: Any) -> Callable[..., Any]:
     """Wrap a handler so the MCP tool only receives user-visible parameters."""
 
     sig = inspect.signature(fn)
@@ -36,35 +36,37 @@ def _bind_client(fn: Callable[..., Any], client: OpenRecognitionClient) -> Calla
 def build_mcp_server(
     granted_scopes: list[str],
     tool_allowlist: list[str] | None = None,
+    *,
+    client: Any | None = None,
+    instructions: str | None = None,
+    token_verifier: Any | None = None,
+    auth: Any | None = None,
 ):
     server_cls = mcp_server_class()
     if server_cls is None:
         raise RuntimeError("MCP package not installed")
 
-    client = OpenRecognitionClient.from_env()
+    client = client or OpenRecognitionClient.from_env()
     tool_metas = resolve_mcp_tools(granted_scopes, tool_allowlist)
     allowed_tools = {t["name"] for t in tool_metas}
     allowed_resources = {r["uri"] for r in resolve_mcp_resources(tool_metas)}
 
-    mcp = server_cls(
-        "openrecognition",
-        instructions=(
-            "OpenRecognition MCP bridge. Tools call the local REST API; "
-            "only tools allowed by this API key's scopes are exposed. "
-            "Keep openrecognition serve running."
+    kwargs: dict[str, Any] = {
+        "instructions": instructions
+        or (
+            "OpenRecognition recognition server. Start with get_setup or recommend_setup "
+            "to see what is configured and what to do next. Tools call the local REST API; "
+            "only tools allowed by this API key are listed. File-path tools read files on "
+            "the machine running this MCP process. Keep openrecognition serve running."
         ),
-    )
+    }
+    if auth is not None:
+        kwargs["auth"] = auth
+        kwargs["token_verifier"] = token_verifier
+    mcp = server_cls("openrecognition", **kwargs)
 
     tool_map: dict[str, Callable[..., Any]] = {
-        "get_health": handlers.get_health,
-        "get_capabilities": handlers.get_capabilities,
-        "list_enrollments": handlers.list_enrollments,
-        "get_presence": handlers.get_presence,
-        "audio_gate": handlers.audio_gate,
-        "recognize_audio": handlers.recognize_audio,
-        "recognize_image": handlers.recognize_image,
-        "recognize_image_url": handlers.recognize_image_url,
-        "enroll_from_paths": handlers.enroll_from_paths,
+        name: getattr(handlers, name) for name in (meta["name"] for meta in MCP_TOOLS)
     }
 
     for meta in MCP_TOOLS:
@@ -79,9 +81,12 @@ def build_mcp_server(
         )
 
     resource_map: dict[str, Callable[..., Any]] = {
+        "openrecognition://setup": handlers.resource_setup,
         "openrecognition://health": handlers.resource_health,
         "openrecognition://capabilities": handlers.resource_capabilities,
+        "openrecognition://overview": handlers.resource_overview,
         "openrecognition://enrollments": handlers.resource_enrollments,
+        "openrecognition://integrations": handlers.resource_integrations,
     }
 
     for meta in MCP_RESOURCES:
@@ -97,8 +102,8 @@ def build_mcp_server(
 
         async def _no_access() -> str:
             return (
-                "This API key has no MCP tool scopes. Grant read, recognize, and/or enroll "
-                "(or admin) on the key used in OPENRECOGNITION_API_KEY."
+                "This API key has no MCP tool scopes. Grant read, recognize, enroll, "
+                "update, delete, and/or admin on the key used in OPENRECOGNITION_API_KEY."
             )
 
         mcp.add_tool(

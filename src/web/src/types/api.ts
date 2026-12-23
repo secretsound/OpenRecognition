@@ -127,6 +127,9 @@ export interface HardwareOut {
   cpu_count: number;
   memory_mb: number;
   arch: string;
+  execution_providers?: string[];
+  available_providers?: string[];
+  accelerator?: string;
 }
 
 export interface ThreadsOut {
@@ -362,6 +365,10 @@ export interface McpIntegrationOut {
   host_config_json: string;
   host_config_hints: McpHostConfigHintOut[];
   install_hint: string | null;
+  http_url: string;
+  oauth_enabled: boolean;
+  header_auth: boolean;
+  public_url_configured: boolean;
 }
 
 export interface AuthMeOut {

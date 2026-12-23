@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
+from openrecognition.inference.providers import select_execution_providers
 from openrecognition.models_download import (
     resolve_weight,
     runtime_filename,
@@ -37,6 +38,7 @@ class ModelSessionPool:
         self.intra_op_threads = 2
         self._sessions: dict[str, Any] = {}
         self._last_used: dict[str, float] = {}
+        self._session_providers: dict[str, list[str]] = {}
         self._lock = Lock()
         self._loaded = False
         self._active: dict[str, dict[str, Any]] = {}
@@ -66,6 +68,7 @@ class ModelSessionPool:
         with self._lock:
             self._sessions.clear()
             self._last_used.clear()
+            self._session_providers.clear()
 
     def _active_row(self, name: str) -> dict[str, Any] | None:
         return self._active.get(name)
@@ -102,6 +105,57 @@ class ModelSessionPool:
         with self._lock:
             self._sessions.pop(name, None)
             self._last_used.pop(name, None)
+            self._session_providers.pop(name, None)
+
+    def drop_all_sessions(self) -> None:
+        with self._lock:
+            self._sessions.clear()
+            self._last_used.clear()
+            self._session_providers.clear()
+
+    def loaded_session_names(self) -> list[str]:
+        with self._lock:
+            return sorted(self._sessions)
+
+    def session_providers(self) -> dict[str, list[str]]:
+        with self._lock:
+            return {name: list(providers) for name, providers in self._session_providers.items()}
+
+    def _session_options(self) -> Any:
+        opts = ort.SessionOptions()
+        opts.inter_op_num_threads = 1
+        opts.intra_op_num_threads = self.intra_op_threads
+        # Small homelab models run best sequentially, with the full graph
+        # optimizer and the CPU memory arena left on.
+        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.enable_mem_pattern = True
+        opts.enable_cpu_mem_arena = True
+        return opts
+
+    def _create_session(self, path: Path) -> tuple[Any, list[str]]:
+        providers = select_execution_providers()
+        try:
+            session = ort.InferenceSession(
+                str(path), self._session_options(), providers=providers
+            )
+        except Exception:  # noqa: BLE001
+            if providers == ["CPUExecutionProvider"]:
+                raise
+            logger.warning(
+                "Could not load %s with %s; falling back to CPU",
+                path.name,
+                ", ".join(providers),
+                exc_info=True,
+            )
+            providers = ["CPUExecutionProvider"]
+            session = ort.InferenceSession(
+                str(path), self._session_options(), providers=providers
+            )
+        get_providers = getattr(session, "get_providers", None)
+        used = list(get_providers()) if callable(get_providers) else list(providers)
+        logger.info("Loaded ONNX model %s with %s", path.name, ", ".join(used) or "CPU")
+        return session, used
 
     def session_for_file(self, filename: str) -> Any | None:
         """Load a model file that is not the active one for its category.
@@ -118,12 +172,9 @@ class ModelSessionPool:
         key = f"file:{filename}"
         with self._lock:
             if key not in self._sessions:
-                opts = ort.SessionOptions()
-                opts.inter_op_num_threads = 1
-                opts.intra_op_num_threads = self.intra_op_threads
-                self._sessions[key] = ort.InferenceSession(
-                    str(path), opts, providers=["CPUExecutionProvider"]
-                )
+                session, used = self._create_session(path)
+                self._sessions[key] = session
+                self._session_providers[key] = used
                 logger.info("Loaded retained ONNX model %s from %s", filename, path)
             self._last_used[key] = time.time()
             return self._sessions[key]
@@ -133,16 +184,22 @@ class ModelSessionPool:
         with self._lock:
             self._sessions.pop(key, None)
             self._last_used.pop(key, None)
+            self._session_providers.pop(key, None)
 
-    def unload_idle(self) -> None:
+    def unload_idle(self) -> list[str]:
         if self.idle_unload_minutes <= 0:
-            return
+            return []
         cutoff = time.time() - self.idle_unload_minutes * 60
+        unloaded: list[str] = []
         with self._lock:
             for name, last in list(self._last_used.items()):
                 if last < cutoff and name in self._sessions:
                     del self._sessions[name]
+                    self._last_used.pop(name, None)
+                    self._session_providers.pop(name, None)
+                    unloaded.append(name)
                     logger.info("Unloaded idle model %s", name)
+        return unloaded
 
     def get_session(self, name: str) -> Any | None:
         path = self.onnx_path(name)
@@ -150,15 +207,28 @@ class ModelSessionPool:
             return None
         with self._lock:
             if name not in self._sessions:
-                opts = ort.SessionOptions()
-                opts.inter_op_num_threads = 1
-                opts.intra_op_num_threads = self.intra_op_threads
-                self._sessions[name] = ort.InferenceSession(
-                    str(path), opts, providers=["CPUExecutionProvider"]
-                )
-                logger.info("Loaded ONNX model %s from %s", name, path)
+                session, used = self._create_session(path)
+                self._sessions[name] = session
+                self._session_providers[name] = used
             self._last_used[name] = time.time()
             return self._sessions[name]
+
+    def warmup_active(self) -> list[str]:
+        """Load the active file for each slot. Unused catalog files stay on disk."""
+        loaded: list[str] = []
+        slots = list(self._active) or []
+        for name in slots:
+            if self.onnx_path(name) is None:
+                continue
+            try:
+                if self.get_session(name) is not None:
+                    loaded.append(name)
+            except Exception:  # noqa: BLE001
+                # Corrupt or incompatible weights should not stop the process.
+                logger.exception("Could not warm model %s", name)
+        if loaded:
+            logger.info("Warmed active models: %s", ", ".join(loaded))
+        return loaded
 
     def list_models(self) -> dict[str, str]:
         models: dict[str, str] = {}

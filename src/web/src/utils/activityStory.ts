@@ -53,6 +53,8 @@ export function spokenText(raw: string | null | undefined): string {
   const inline = text.match(/^\[speaker:\s*[^\]]+\]\s*/i);
   if (inline) return text.slice(inline[0].length).trim();
   if (/^\[(speaker|confidence|sounds)\b/i.test(text)) return "";
+  const notes = text.search(/\n\n(?:Speaker:|Also matched:|Speakers:|Sounds:)/i);
+  if (notes >= 0) return text.slice(0, notes).trim();
   return text;
 }
 

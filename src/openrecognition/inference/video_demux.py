@@ -202,6 +202,22 @@ def extract_audio_wav(data: bytes, *, timeout: int = 120) -> bytes:
         out_path.unlink(missing_ok=True)
 
 
+def split_mjpeg_stream(data: bytes) -> list[bytes]:
+    """Split concatenated JPEG frames from an ffmpeg image2pipe stream."""
+    frames: list[bytes] = []
+    start = 0
+    while True:
+        soi = data.find(b"\xff\xd8", start)
+        if soi < 0:
+            break
+        eoi = data.find(b"\xff\xd9", soi + 2)
+        if eoi < 0:
+            break
+        frames.append(data[soi : eoi + 2])
+        start = eoi + 2
+    return frames
+
+
 def sample_frames(
     data: bytes,
     *,
@@ -218,47 +234,41 @@ def sample_frames(
     if duration is None or duration <= 0:
         raise VideoDecodeError("Could not determine video duration for frame sampling.")
 
-    interval = 1.0 / max(fps, 0.5)
-    timestamps: list[float] = []
-    t = 0.0
-    while t < duration and len(timestamps) < max_frames:
-        timestamps.append(t)
-        t += interval
-
+    rate = max(fps, 0.5)
     path = _write_temp_video(data)
     frames: list[VideoFrame] = []
     try:
-        for ts in timestamps:
-            proc = subprocess.run(
-                [
-                    "ffmpeg",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-ss",
-                    f"{ts:.3f}",
-                    "-i",
-                    str(path),
-                    "-frames:v",
-                    "1",
-                    "-f",
-                    "image2pipe",
-                    "-vcodec",
-                    "mjpeg",
-                    "pipe:1",
-                ],
-                capture_output=True,
-                timeout=timeout,
-                check=False,
-            )
-            if proc.returncode != 0 or not proc.stdout:
-                continue
-            jpeg = proc.stdout
-            try:
-                Image.open(io.BytesIO(jpeg)).verify()
-            except Exception:
-                continue
-            frames.append(VideoFrame(timestamp_sec=ts, jpeg_bytes=jpeg))
+        proc = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(path),
+                "-vf",
+                f"fps={rate:.4f}",
+                "-frames:v",
+                str(max(1, int(max_frames))),
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "mjpeg",
+                "pipe:1",
+            ],
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            for index, jpeg in enumerate(split_mjpeg_stream(proc.stdout)):
+                if index >= max_frames:
+                    break
+                try:
+                    Image.open(io.BytesIO(jpeg)).verify()
+                except (OSError, ValueError):
+                    continue
+                frames.append(VideoFrame(timestamp_sec=index / rate, jpeg_bytes=jpeg))
     finally:
         path.unlink(missing_ok=True)
 

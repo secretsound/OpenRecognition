@@ -50,7 +50,6 @@ if TYPE_CHECKING:
     from openrecognition.app_state import AppState
 
 _LOGGER = logging.getLogger("openrecognition.wyoming")
-_PROCESS_LOCK = asyncio.Lock()
 
 
 class SpeakerProxyHandler(AsyncEventHandler):
@@ -65,7 +64,7 @@ class SpeakerProxyHandler(AsyncEventHandler):
         min_confidence: float = 0.75,
         require_speaker_match: bool = False,
         block_on_gate_reject: bool = False,
-        tag_speaker: bool = True,
+        tag_speaker: bool = False,
         include_confidence: bool = True,
         include_candidates: bool = False,
         include_sound_events: bool = False,
@@ -332,17 +331,16 @@ class SpeakerProxyHandler(AsyncEventHandler):
 
         loop = asyncio.get_running_loop()
         t_identify = time.perf_counter()
-        async with _PROCESS_LOCK:
-            gated = await loop.run_in_executor(
-                None,
-                lambda: gate_utterance(
-                    self.app_state,
-                    pcm,
-                    self._rate,
-                    self._width,
-                    self._channels,
-                ),
-            )
+        gated = await loop.run_in_executor(
+            None,
+            lambda: gate_utterance(
+                self.app_state,
+                pcm,
+                self._rate,
+                self._width,
+                self._channels,
+            ),
+        )
 
         # Speech-to-text starts as soon as the gate allows it, and runs while
         # the speaker embedding is computed. Rejected audio never opens upstream.
@@ -364,19 +362,18 @@ class SpeakerProxyHandler(AsyncEventHandler):
             )
 
         try:
-            async with _PROCESS_LOCK:
-                result = await loop.run_in_executor(
-                    None,
-                    lambda: identify_wav(
-                        self.app_state,
-                        gated.wav,
-                        gated.gate,
-                        gated.reason,
-                        gated.scores,
-                        min_confidence=self.min_confidence,
-                        include_sound_events=self.include_sound_events,
-                    ),
-                )
+            result = await loop.run_in_executor(
+                None,
+                lambda: identify_wav(
+                    self.app_state,
+                    gated.wav,
+                    gated.gate,
+                    gated.reason,
+                    gated.scores,
+                    min_confidence=self.min_confidence,
+                    include_sound_events=self.include_sound_events,
+                ),
+            )
         except BaseException:
             await self._cancel_task(upstream_task)
             raise

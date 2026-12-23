@@ -52,6 +52,8 @@ router = APIRouter(prefix="/v1/admin/models", tags=["admin"])
 
 def _refresh_models(state: AppState) -> None:
     bind_active(state.pool, state.db)
+    if state.inference_policy.backend != "heuristic":
+        state.pool.warmup_active()
 
 
 def _slots_to_drop(state: AppState, key: str) -> list[str]:
@@ -159,7 +161,6 @@ def download_models_admin(
             result["message"] = f"{result['message']}; now in use"
         for slot in _slots_to_drop(state, result["key"]):
             state.pool.drop_session(slot)
-    state.pool.load()
     _refresh_models(state)
     return ModelDownloadResponseOut(
         results=[ModelActionResultOut(**r) for r in results],
