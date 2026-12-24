@@ -121,6 +121,29 @@ class ModelSessionPool:
         with self._lock:
             return {name: list(providers) for name, providers in self._session_providers.items()}
 
+    def session_activity(self) -> list[dict[str, Any]]:
+        """Loaded sessions with the file, providers, and last use time."""
+        with self._lock:
+            rows: list[dict[str, Any]] = []
+            for name in self._sessions:
+                if name.startswith("file:"):
+                    filename = name[5:]
+                    slot = None
+                else:
+                    slot = name
+                    active = self._active.get(name) or {}
+                    filename = str(active.get("filename") or runtime_filename(name))
+                rows.append(
+                    {
+                        "name": name,
+                        "slot": slot,
+                        "filename": filename,
+                        "last_used": float(self._last_used.get(name) or 0),
+                        "providers": list(self._session_providers.get(name) or []),
+                    }
+                )
+            return rows
+
     def _session_options(self) -> Any:
         opts = ort.SessionOptions()
         opts.inter_op_num_threads = 1

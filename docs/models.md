@@ -29,6 +29,7 @@ One model is active in each category. Downloading a heavier model keeps the ligh
 Open **Models** in the sidebar (admin users only):
 
 - See catalog, on-disk status, and file sizes
+- When this process can see an NVIDIA GPU, a memory bar shows loaded models, idle models, other GPU use, and free space
 - **Download suggested** for this machine, or **Download** / **Re-download** one model
 - **Use** switches the active model in a category. The page warns when saved enrollments were made with a different model
 - **Settings** changes the adjustable knobs (speech threshold, max seconds, detection score). The file contract stays fixed

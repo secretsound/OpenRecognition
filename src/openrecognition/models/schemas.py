@@ -890,6 +890,34 @@ class ModelCatalogEntryOut(BaseModel):
     sha256_pinned: bool = False
 
 
+class GpuModelShareOut(BaseModel):
+    name: str
+    label: str
+    memory_mb: int = 0
+    idle: bool = False
+
+
+class GpuDeviceMemoryOut(BaseModel):
+    index: int
+    name: str
+    total_mb: int
+    used_mb: int
+    free_mb: int
+    loaded_mb: int
+    idle_mb: int
+    other_mb: int
+    process_mb: int = 0
+    measured: bool = True
+    models: list[GpuModelShareOut] = Field(default_factory=list)
+
+
+class GpuMemoryOut(BaseModel):
+    available: bool = False
+    accelerator: str = "cpu"
+    idle_after_seconds: int = 300
+    devices: list[GpuDeviceMemoryOut] = Field(default_factory=list)
+
+
 class ModelsStatusOut(BaseModel):
     models_dir: str
     hardware: HardwareOut
@@ -900,6 +928,7 @@ class ModelsStatusOut(BaseModel):
     inference_backend: str
     loaded_models: dict[str, str]
     inference: dict[str, Any] | None = None
+    gpu: GpuMemoryOut = Field(default_factory=GpuMemoryOut)
 
 
 class HardwareUpdate(BaseModel):

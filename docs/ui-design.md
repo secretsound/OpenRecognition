@@ -230,6 +230,7 @@ Segmented control: **Appearance**, **Recognition**, **Security**, **System**, **
 ### Models
 
 - Admin route `/models`.
+- When an NVIDIA GPU is visible, a memory bar splits VRAM into loaded models, idle models, other use, and free space.
 - One table. Search, recommended set, category, and status filter the rows. Under 900px the same rows stack as cards.
 - **Model** is the file name. **Category** is the job. **Version** is the label stored with new samples.
 - **Add a model** creates a download for an existing category. **Use** picks which model in the category is loaded.

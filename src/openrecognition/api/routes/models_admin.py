@@ -23,12 +23,14 @@ from openrecognition.gallery.model_registry import (
     update_custom,
     update_knobs,
 )
+from openrecognition.gpu_memory import gpu_memory_status
 from openrecognition.model_slots import CATEGORY_SLOT, SLOT_CATEGORY
 from openrecognition.models.schemas import (
     ActiveModelRequest,
     CustomModelCreate,
     CustomModelCreated,
     CustomModelUpdate,
+    GpuMemoryOut,
     HardwareOut,
     HardwareUpdate,
     KnobFieldOut,
@@ -95,6 +97,7 @@ def _status_out(state: AppState) -> ModelsStatusOut:
         inference_backend=raw["inference_backend"],
         loaded_models=state.pool.list_models(),
         inference=raw.get("inference"),
+        gpu=GpuMemoryOut(**gpu_memory_status(state)),
     )
 
 
@@ -124,6 +127,15 @@ def _set_download_progress(state: AppState, **fields) -> None:
         current = dict(state.download_progress)
         current.update(fields)
         state.download_progress = current
+
+
+@router.get("/gpu", response_model=GpuMemoryOut)
+def get_gpu_memory(
+    state: AppState = Depends(get_state),
+    _auth=Depends(require_scope("admin")),
+):
+    """GPU memory split into loaded models, idle models, other use, and free space."""
+    return GpuMemoryOut(**gpu_memory_status(state))
 
 
 @router.get("/download/progress")

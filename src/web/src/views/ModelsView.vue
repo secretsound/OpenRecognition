@@ -32,6 +32,7 @@ import type {
 import PageHeader from "@/components/kit/PageHeader.vue";
 import SegmentedControl from "@/components/kit/SegmentedControl.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import GpuMemoryBar from "@/components/GpuMemoryBar.vue";
 import { ApiError } from "@/api/client";
 import { useAuth } from "@/composables/useAuth";
 
@@ -1137,6 +1138,7 @@ onMounted(() => {
       @action="load"
     />
     <template v-else-if="status">
+      <GpuMemoryBar />
       <p v-if="downloadProgress" class="or-muted">{{ downloadProgress }}</p>
       <NAlert v-if="showGuessWarning && sectionTab !== 'settings'" type="warning" :bordered="false">
         <div class="guess-row">

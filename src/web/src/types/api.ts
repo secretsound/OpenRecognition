@@ -450,6 +450,34 @@ export interface ModelCatalogEntry {
   sort_order: number;
 }
 
+export interface GpuModelShare {
+  name: string;
+  label: string;
+  memory_mb: number;
+  idle: boolean;
+}
+
+export interface GpuDeviceMemory {
+  index: number;
+  name: string;
+  total_mb: number;
+  used_mb: number;
+  free_mb: number;
+  loaded_mb: number;
+  idle_mb: number;
+  other_mb: number;
+  process_mb: number;
+  measured: boolean;
+  models: GpuModelShare[];
+}
+
+export interface GpuMemoryOut {
+  available: boolean;
+  accelerator: string;
+  idle_after_seconds: number;
+  devices: GpuDeviceMemory[];
+}
+
 export interface ModelsStatusOut {
   models_dir: string;
   hardware: HardwareOut;
@@ -460,6 +488,7 @@ export interface ModelsStatusOut {
   inference_backend: InferenceBackend;
   loaded_models: Record<string, string>;
   inference?: InferenceStatus;
+  gpu?: GpuMemoryOut;
 }
 
 export interface ModelDownloadResponse {
