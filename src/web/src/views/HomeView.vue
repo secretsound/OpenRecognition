@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { NButton, NIcon } from "naive-ui";
-import { AddOutline, CheckmarkCircleOutline } from "@vicons/ionicons5";
+import { AddOutline, CheckmarkCircleOutline, CloseOutline } from "@vicons/ionicons5";
 import { api, loadFailureMessage } from "@/api/client";
 import type { ConsoleOverviewOut, EnrollmentOut, PresenceEntry, RecognitionLogOut } from "@/types/api";
 import PageHeader from "@/components/kit/PageHeader.vue";
@@ -30,15 +30,25 @@ const readyCount = ref(0);
 const modelsReady = ref(false);
 const models = ref<Record<string, string>>({});
 const wyomingOn = ref(false);
-const webhookCount = ref(0);
 const hasRecognition = ref(false);
 const lastSeen = ref<PresenceEntry | null>(null);
+
+const SETUP_DISMISS_KEY = "or-overview-setup-dismissed";
+
+function readSetupDismissed(): boolean {
+  try {
+    return localStorage.getItem(SETUP_DISMISS_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+const setupDismissed = ref(readSetupDismissed());
 
 const setup = computed(() => {
   const hasModels = modelsReady.value || Object.keys(models.value).length > 0;
   const hasProfile = enrollments.value.length > 0;
   const hasTest = hasRecognition.value;
-  const hasConnection = wyomingOn.value || webhookCount.value > 0;
   return [
     {
       id: "models",
@@ -58,16 +68,19 @@ const setup = computed(() => {
       done: hasTest,
       to: "/test",
     },
-    {
-      id: "connect",
-      title: "Connect Home Assistant or a webhook",
-      done: hasConnection,
-      to: "/integrations/wyoming",
-    },
   ];
 });
 
-const setupOpen = computed(() => setup.value.some((s) => !s.done));
+const setupOpen = computed(() => !setupDismissed.value && setup.value.some((s) => !s.done));
+
+function dismissSetup() {
+  setupDismissed.value = true;
+  try {
+    localStorage.setItem(SETUP_DISMISS_KEY, "true");
+  } catch {
+    /* ignore */
+  }
+}
 
 function timingTail(summary: string | null | undefined): string {
   if (!summary) return "";
@@ -98,7 +111,6 @@ function applyOverview(data: ConsoleOverviewOut) {
   modelsReady.value = data.models_ready;
   models.value = data.models;
   wyomingOn.value = data.wyoming_enabled;
-  webhookCount.value = data.webhook_count;
   hasRecognition.value = data.has_recognition;
 }
 
@@ -168,10 +180,25 @@ onMounted(load);
     />
     <template v-else>
       <section v-if="setupOpen" class="or-surface or-surface--md">
-        <h2 class="or-heading">Get started</h2>
-        <p class="or-muted or-small" style="margin-top: 6px">
-          Four steps. Each one unlocks the next thing this server is good at.
-        </p>
+        <div class="setup-head">
+          <div>
+            <h2 class="or-heading">Get started</h2>
+            <p class="or-muted or-small" style="margin-top: 6px">
+              Three steps. Each one unlocks the next thing this server is good at.
+            </p>
+          </div>
+          <NButton
+            quaternary
+            circle
+            size="small"
+            aria-label="Dismiss Get started"
+            @click="dismissSetup"
+          >
+            <template #icon>
+              <NIcon><CloseOutline /></NIcon>
+            </template>
+          </NButton>
+        </div>
         <ol class="setup-list">
           <li v-for="step in setup" :key="step.id">
             <button type="button" class="setup-row" @click="router.push(step.to)">
@@ -267,6 +294,13 @@ onMounted(load);
 </template>
 
 <style scoped>
+.setup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .setup-list {
   list-style: none;
   margin: 16px 0 0;
