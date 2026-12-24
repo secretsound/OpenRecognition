@@ -702,7 +702,7 @@ function requestUse(row: ModelCatalogEntry) {
   if (count > 0) {
     dialog.warning({
       title: "Switch model",
-      content: `${count} enrollment${count === 1 ? "" : "s"} still ${count === 1 ? "uses" : "use"} a different model. They keep matching with that model until you add samples for them here. That model stays until every enrollment has moved.`,
+      content: `${count} enrollment${count === 1 ? "" : "s"} still ${count === 1 ? "uses" : "use"} a different model. They keep matching with that model until you add samples. Open Library to see who needs new samples.`,
       positiveText: "Use for new samples",
       negativeText: "Cancel",
       onPositiveClick: () => useModel(row),

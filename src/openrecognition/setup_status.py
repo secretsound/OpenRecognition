@@ -58,6 +58,8 @@ def _needs_attention(enrollment: dict[str, Any], quality: Any) -> bool:
         return False
     if int(enrollment.get("sample_count") or 0) <= 0:
         return True
+    if int(enrollment.get("outdated_sample_count") or 0) > 0:
+        return True
     if quality is None:
         return True
     usable = quality.usable if hasattr(quality, "usable") else quality.get("usable")
@@ -196,7 +198,12 @@ def _library_snapshot(state: AppState, auth: dict | None) -> dict[str, Any]:
     for row in rows:
         by_type[row["type"]] = by_type.get(row["type"], 0) + 1
         info = quality.get(row["id"])
-        usable = bool(row.get("enabled", True) and info and getattr(info, "usable", False))
+        usable = bool(
+            row.get("enabled", True)
+            and info
+            and getattr(info, "usable", False)
+            and not int(row.get("outdated_sample_count") or 0)
+        )
         if usable:
             ready_count += 1
         if _needs_attention(row, info):

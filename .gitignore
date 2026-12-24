@@ -24,9 +24,3 @@ src/web/node_modules/
 # Cursor
 .cursor/
 
-# Home Assistant custom component (kept locally, not part of this repo yet)
-src/ha/
-
-# Temporary files
-docs/
-helm/

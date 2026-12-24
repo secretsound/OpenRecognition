@@ -18,8 +18,8 @@ FROM mwader/static-ffmpeg:8.1.1 AS ffmpeg
 
 # CUDA 12 + cuDNN runtime. The NVIDIA toolkit injects the driver; the image
 # still has to carry the CUDA and cuDNN libraries ONNX Runtime GPU loads.
-ARG CUDA_IMAGE=nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
-FROM ${CUDA_IMAGE}
+# Pin the image name here. Buildx left a pre-FROM ARG blank and refused to build.
+FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -79,6 +79,9 @@ LABEL org.opencontainers.image.title="OpenRecognition CUDA" \
     org.opencontainers.image.licenses="Apache-2.0"
 
 EXPOSE 8080 10301/tcp
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/live', timeout=4)"
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["openrecognition", "serve"]

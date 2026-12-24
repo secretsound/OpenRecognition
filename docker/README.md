@@ -94,6 +94,11 @@ Every variable uses the prefix `OPENRECOGNITION_`. The image already sets the pa
 | `MAINTENANCE_MODE` | `false` | Refuse recognition while you change models or data |
 | `MODEL_IDLE_UNLOAD_MINUTES` | `0` | Unload unused ONNX sessions after this many minutes. `0` keeps them loaded. A Pi-class machine uses `10` when this variable and the console have not set a value. |
 | `ORT_PROVIDERS` | `auto` | `auto`, or a comma-separated list such as `cuda,cpu` or `openvino,cpu`. |
+| `PUBLIC_URL` | empty | Address clients use to reach this server, such as `https://recognize.example`. Needed for MCP OAuth behind a LAN name or HTTPS proxy. |
+| `BEHIND_PROXY` | `false` | Trust `X-Forwarded-*` from the reverse proxy. |
+| `TRUSTED_PROXIES` | `127.0.0.1, ::1` | Comma-separated proxy addresses allowed to set forwarded headers. |
+| `HTTPS_ENABLED` | `false` | Serve HTTPS from the container when certificates are mounted. |
+| `HTTPS_PORT` | `8443` | HTTPS listen port when `HTTPS_ENABLED` is true. |
 
 ### Wyoming
 
@@ -105,8 +110,8 @@ Off until you set `WYOMING_ENABLED=true`. Publish `10301` when you turn it on.
 | `WYOMING_URI` | `tcp://0.0.0.0:10301` | Address Home Assistant connects to |
 | `WYOMING_UPSTREAM_URI` | `tcp://127.0.0.1:10300` | Upstream speech-to-text, such as faster-whisper |
 | `WYOMING_MIN_CONFIDENCE` | `0.75` | Speaker match threshold |
-| `WYOMING_REQUIRE_SPEAKER_MATCH` | `true` | Hold audio until a speaker matches |
-| `WYOMING_BLOCK_ON_GATE_REJECT` | `true` | Drop audio the gate rejects |
+| `WYOMING_REQUIRE_SPEAKER_MATCH` | `false` | Hold audio until a speaker matches |
+| `WYOMING_BLOCK_ON_GATE_REJECT` | `false` | Drop audio the gate rejects |
 | `WYOMING_TAG_SPEAKER` | `false` | Append speaker notes after the spoken words |
 | `WYOMING_ZEROCONF_ENABLED` | `true` | Advertise over mDNS |
 | `WYOMING_ZEROCONF_NAME` | `openrecognition` | Name shown in discovery |

@@ -6,6 +6,7 @@ const ISSUE_LABELS: Record<string, string> = {
   recommend_more_voice_samples: "Record more phrases (8+ short sentences works best)",
   recommend_more_samples: "A few more samples will raise this score",
   pet_recommend_more_samples: "Pets match best with 10+ varied photos",
+  outdated_model: "Some samples were saved with a different model. Add new ones.",
 };
 
 export function issueLabel(code: string): string {

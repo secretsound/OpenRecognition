@@ -110,6 +110,7 @@ class GalleryStore:
             "SELECT COUNT(*) as c FROM embeddings WHERE enrollment_id = ?",
             (row["id"],),
         )
+        outdated = self.outdated_sample_count(row["id"], row["type"])
         from openrecognition.gallery.db import json_loads
 
         external_ids: dict[str, str] = {}
@@ -135,6 +136,7 @@ class GalleryStore:
             "model_version": row["model_version"],
             "external_ids": external_ids,
             "sample_count": samples["c"] if samples else 0,
+            "outdated_sample_count": outdated,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "created_by": _row_get(row, "created_by"),
@@ -412,6 +414,18 @@ class GalleryStore:
             phrase_text=_row_get(row, "phrase_text"),
         )
 
+    def outdated_sample_count(self, enrollment_id: str, enrollment_type: str) -> int:
+        rows = self.db.fetchall(
+            "SELECT modality, model_version FROM embeddings WHERE enrollment_id = ?",
+            (enrollment_id,),
+        )
+        count = 0
+        for sample in rows:
+            current = self._current_model_version(sample["modality"], enrollment_type)
+            if sample["model_version"] != current:
+                count += 1
+        return count
+
     def _current_model_version(self, modality: str, enrollment_type: str) -> str:
         if self._version_resolver is not None:
             return self._version_resolver(modality, enrollment_type)
@@ -621,11 +635,16 @@ class GalleryStore:
 
     def _evaluate_from_rows(self, enrollment_type: str, rows: list[Any]) -> QualityInfo:
         by_modality: dict[str, list[np.ndarray]] = {}
+        outdated = False
+        enrollment_id = None
         for row in rows:
+            if enrollment_id is None:
+                enrollment_id = _row_get(row, "enrollment_id")
             mod = row["modality"]
             current_mv = self._current_model_version(mod, enrollment_type)
             mv = _row_get(row, "model_version")
             if mv is not None and mv != current_mv:
+                outdated = True
                 continue
             by_modality.setdefault(mod, []).append(
                 match.bytes_to_vector(row["vector"], row["dim"])
@@ -688,6 +707,8 @@ class GalleryStore:
             for issue in m.issues:
                 if issue not in overall_issues:
                     overall_issues.append(issue)
+        if outdated and "outdated_model" not in overall_issues:
+            overall_issues.append("outdated_model")
 
         any_usable = any(m.usable and m.sample_count > 0 for m in modality_results)
 

@@ -8,7 +8,7 @@ services:
       dockerfile: docker/Dockerfile.edge
     ports:
       - "8080:8080"
-      - "10301:10301"
+      # Publish 10301 after OPENRECOGNITION_WYOMING_ENABLED=true.
     volumes:
       # Named volumes by default. Set either path to a NAS share (or other host directory).
       # OPENRECOGNITION_DATA_PATH=/mnt/nas/openrecognition/data

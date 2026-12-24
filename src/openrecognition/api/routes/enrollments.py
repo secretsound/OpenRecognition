@@ -214,6 +214,7 @@ def _to_out(
         wyoming_min_confidence=en.get("wyoming_min_confidence"),
         external_ids=en.get("external_ids") or {},
         sample_count=en["sample_count"],
+        outdated_sample_count=int(en.get("outdated_sample_count") or 0),
         model_version=en.get("model_version"),
         created_at=en["created_at"],
         updated_at=en["updated_at"],

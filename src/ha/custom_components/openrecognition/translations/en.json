@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to OpenRecognition",
+        "description": "Enter your OpenRecognition server URL and API key.",
+        "data": {
+          "url": "Server URL",
+          "api_key": "API key",
+          "verify_ssl": "Verify SSL certificate",
+          "register_webhook": "Register recognition webhook on the server"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to OpenRecognition",
+      "invalid_auth": "Invalid API key or missing scopes",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "Already configured"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "OpenRecognition options",
+        "description": "Map each enrolled person to a Home Assistant person. Voice and face samples are enrolled in OpenRecognition. When Assist uses OpenRecognition for speech-to-text, a recognized speaker is added to whichever conversation agent runs next.",
+        "data": {
+          "min_confidence": "Default minimum confidence",
+          "poll_interval": "Presence poll interval (seconds)",
+          "webhook_debounce_seconds": "Webhook debounce (seconds)",
+          "identify_on_every_utterance": "Run speaker identify on every Assist utterance (when audio is available)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to OpenRecognition",
+      "invalid_auth": "Invalid API key or missing scopes",
+      "unknown": "Unexpected error"
+    }
+  }
+}

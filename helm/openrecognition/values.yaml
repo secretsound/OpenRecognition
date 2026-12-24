@@ -1,0 +1,35 @@
+replicaCount: 1
+
+image:
+  # Published by .github/workflows/release-image.yml.
+  # NVIDIA hosts can set tag to 0.1.0-cuda and uncomment nvidia.com/gpu below.
+  repository: ghcr.io/secretsound/openrecognition
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8080
+
+persistence:
+  enabled: true
+  size: 1Gi
+
+# Model weights. Set existingClaim to a PVC backed by a NAS, or leave it empty
+# and the chart creates one. persistence above is the gallery and credentials.
+models:
+  persistence:
+    enabled: true
+    size: 10Gi
+    existingClaim: ""
+
+env:
+  OPENRECOGNITION_AUTH_REQUIRED: "true"
+
+resources:
+  limits:
+    memory: 1Gi
+    # Uncomment with the CUDA image tag on a cluster that has NVIDIA GPUs.
+    # nvidia.com/gpu: 1
+  requests:
+    memory: 512Mi

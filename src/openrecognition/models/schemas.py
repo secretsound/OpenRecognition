@@ -126,6 +126,7 @@ class EnrollmentOut(BaseModel):
     wyoming_min_confidence: float | None = None
     external_ids: dict[str, str] = Field(default_factory=dict)
     sample_count: int = 0
+    outdated_sample_count: int = 0
     model_version: str | None = None
     created_at: str
     updated_at: str

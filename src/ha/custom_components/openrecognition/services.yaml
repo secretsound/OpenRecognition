@@ -1,0 +1,89 @@
+recognize_audio:
+  name: Recognize audio
+  description: >
+    Send a WAV file to OpenRecognition for speaker identification.
+    Returns the recognition payload when the call stores a response.
+  fields:
+    file_path:
+      name: File path
+      description: Local path to a WAV audio file.
+      required: true
+      example: /media/voice_clip.wav
+      selector:
+        text: {}
+    mode:
+      name: Mode
+      description: Recognition mode (gate, identify, or full).
+      default: identify
+      selector:
+        select:
+          options:
+            - gate
+            - identify
+            - full
+    min_confidence:
+      name: Minimum confidence
+      description: Override default minimum confidence (0–1).
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+    camera_id:
+      name: Camera ID
+      selector:
+        text: {}
+    zone:
+      name: Zone
+      selector:
+        text: {}
+
+recognize_image:
+  name: Recognize image
+  description: >
+    Identify people or pets in an image file or URL.
+    Returns the recognition payload when the call stores a response.
+  fields:
+    file_path:
+      name: File path
+      description: Local path to an image (JPEG, PNG, WebP).
+      selector:
+        text: {}
+    image_url:
+      name: Image URL
+      description: Remote image URL (uses OpenRecognition URL ingest).
+      selector:
+        text: {}
+    min_confidence:
+      name: Minimum confidence
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+    camera_id:
+      name: Camera ID
+      selector:
+        text: {}
+    zone:
+      name: Zone
+      selector:
+        text: {}
+
+audio_gate:
+  name: Audio gate
+  description: >
+    Run VAD gate only (speech vs non-speech) on a WAV file.
+    Returns the gate payload when the call stores a response.
+  fields:
+    file_path:
+      name: File path
+      required: true
+      selector:
+        text: {}
+
+reload:
+  name: Reload catalog
+  description: >
+    Refresh enrollments and presence from OpenRecognition.
+    Returns enrollment and presence counts when the call stores a response.

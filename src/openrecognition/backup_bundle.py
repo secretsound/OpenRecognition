@@ -18,9 +18,11 @@ from openrecognition.logging_config import resolved_logs_dir
 _DB_NAME = "openrecognition.db"
 _SETTINGS_NAME = "runtime_settings.json"
 _MANIFEST = "manifest.json"
-_MAX_ZIP = 1024 * 1024 * 1024
+_MAX_ZIP = 4 * 1024 * 1024 * 1024
 _MAX_DB = 2 * 1024 * 1024 * 1024
+_MAX_MEDIA = 2 * 1024 * 1024 * 1024
 _ALLOWED = {_DB_NAME, _SETTINGS_NAME, _MANIFEST}
+_MEDIA_PREFIX = "media/"
 
 
 def directory_size(path: Path) -> int:
@@ -53,12 +55,6 @@ def storage_usage(state: AppState) -> dict[str, int]:
 def build_backup(state: AppState) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        manifest = {
-            "version": __version__,
-            "exported_at": datetime.now(timezone.utc).isoformat(),
-            "contents": [_DB_NAME, _SETTINGS_NAME],
-        }
-        archive.writestr(_MANIFEST, json.dumps(manifest, indent=2) + "\n")
         with tempfile.TemporaryDirectory() as tmp:
             snapshot = Path(tmp) / _DB_NAME
             _snapshot_database(Path(state.db.path), snapshot)
@@ -68,6 +64,24 @@ def build_backup(state: AppState) -> bytes:
             archive.write(store.path, _SETTINGS_NAME)
         else:
             archive.writestr(_SETTINGS_NAME, json.dumps(state.runtime_snapshot(), indent=2) + "\n")
+        media_dir = Path(state.gallery.media_dir)
+        media_names: list[str] = []
+        if media_dir.is_dir():
+            for path in sorted(media_dir.iterdir()):
+                if not path.is_file():
+                    continue
+                arcname = f"{_MEDIA_PREFIX}{path.name}"
+                archive.write(path, arcname)
+                media_names.append(arcname)
+        contents = [_DB_NAME, _SETTINGS_NAME]
+        if media_names:
+            contents.append("media")
+        manifest = {
+            "version": __version__,
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "contents": contents,
+        }
+        archive.writestr(_MANIFEST, json.dumps(manifest, indent=2) + "\n")
     return buffer.getvalue()
 
 
@@ -79,7 +93,11 @@ def restore_backup(state: AppState, payload: bytes) -> None:
     except zipfile.BadZipFile as exc:
         raise ValueError("Backup is not a zip file") from exc
     names = set(archive.namelist())
-    extra = [name for name in names if name not in _ALLOWED and not name.endswith("/")]
+    extra = [
+        name
+        for name in names
+        if name not in _ALLOWED and not name.endswith("/") and not _safe_media_name(name)
+    ]
     if extra:
         raise ValueError("Backup contains unexpected files")
     if _DB_NAME not in names:
@@ -93,9 +111,34 @@ def restore_backup(state: AppState, payload: bytes) -> None:
             settings_path = Path(tmp) / _SETTINGS_NAME
             _extract(archive, _SETTINGS_NAME, settings_path, 2 * 1024 * 1024)
             settings_data = _parse_settings(settings_path.read_text(encoding="utf-8"))
+        media_files = [name for name in names if _safe_media_name(name)]
+        media_tmp = Path(tmp) / "media"
+        media_tmp.mkdir()
+        for name in media_files:
+            _extract(archive, name, media_tmp / Path(name).name, _MAX_MEDIA)
         _install_database(state, db_path)
         if settings_data is not None:
             _install_settings(state, settings_data)
+        if media_files:
+            _install_media(state, media_tmp)
+
+
+def _safe_media_name(name: str) -> bool:
+    if not name.startswith(_MEDIA_PREFIX) or name.endswith("/"):
+        return False
+    rest = name[len(_MEDIA_PREFIX) :]
+    return bool(rest) and "/" not in rest and rest not in {".", ".."} and ".." not in rest
+
+
+def _install_media(state: AppState, source: Path) -> None:
+    dest = Path(state.gallery.media_dir)
+    dest.mkdir(parents=True, exist_ok=True)
+    for existing in dest.iterdir():
+        if existing.is_file():
+            existing.unlink()
+    for path in source.iterdir():
+        if path.is_file():
+            os.replace(path, dest / path.name)
 
 
 def _extract(archive: zipfile.ZipFile, name: str, dest: Path, limit: int) -> None:

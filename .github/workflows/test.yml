@@ -1,0 +1,79 @@
+# Pull request and main-branch checks. Image publish stays in the other workflows.
+
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install system libraries
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsndfile1
+
+      - name: Install the package
+        run: python -m pip install -e ".[dev]"
+
+      - name: Pytest
+        run: python -m pytest
+
+  home-assistant:
+    name: Home Assistant component tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/ha
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install test dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Pytest
+        run: python -m pytest
+
+  web:
+    name: Console typecheck
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v7
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Install
+        run: deno task install
+
+      - name: Typecheck
+        run: deno task typecheck

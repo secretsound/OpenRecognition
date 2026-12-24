@@ -79,7 +79,7 @@ jobs:
         run: |
           set -euo pipefail
           amd64='{"platform":"linux/amd64","arch":"amd64","runner":"ubuntu-latest","smoke":true}'
-          arm64='{"platform":"linux/arm64","arch":"arm64","runner":"ubuntu-24.04-arm","smoke":false}'
+          arm64='{"platform":"linux/arm64","arch":"arm64","runner":"ubuntu-24.04-arm","smoke":true}'
           case "$PLATFORMS" in
             linux/amd64)
               include="[$amd64]"
@@ -135,13 +135,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build linux/amd64 for a smoke test
+      - name: Build ${{ matrix.platform }} for a smoke test
         if: matrix.smoke
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/Dockerfile.edge
-          platforms: linux/amd64
+          platforms: ${{ matrix.platform }}
           load: true
           tags: openrecognition:smoke
           provenance: false

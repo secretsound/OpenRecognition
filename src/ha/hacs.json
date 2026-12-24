@@ -1,0 +1,8 @@
+{
+  "name": "OpenRecognition",
+  "content_in_root": false,
+  "filename": "openrecognition",
+  "render_readme": true,
+  "homeassistant": "2024.11.0",
+  "category": "integration"
+}

@@ -46,3 +46,7 @@ def test_outdated_flag_when_sample_version_differs(tmp_path):
     by_mv = {s.model_version: s.flags for s in samples}
     assert "outdated_model" in by_mv["face-heuristic-v2"]
     assert "outdated_model" not in by_mv["w600k-mbf-v1"]
+    listed = store.get_enrollment(en["id"])
+    assert listed["outdated_sample_count"] == 1
+    quality = store.evaluate_enrollment(en["id"])
+    assert "outdated_model" in quality.issues

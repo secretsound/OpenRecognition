@@ -82,6 +82,14 @@ def test_every_model_has_planning_facts():
     assert public_page("https://example.com/weights/model.onnx") == ""
 
 
+def test_catalog_pins_sha256():
+    missing = [spec.key for spec in MODEL_CATALOG if not spec.sha256]
+    assert missing == []
+    for spec in MODEL_CATALOG:
+        assert len(spec.sha256) == 64
+        int(spec.sha256, 16)
+
+
 def test_catalog_for_pack_still_lists_shared_models():
     edge = catalog_for_pack("edge")
     assert len(edge) >= 2

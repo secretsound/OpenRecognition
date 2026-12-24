@@ -1,6 +1,11 @@
 import type { EnrollmentOut } from "@/types/api";
 
-export type EnrollmentStatusLabel = "Ready" | "Needs samples" | "Needs a check" | "Off";
+export type EnrollmentStatusLabel =
+  | "Ready"
+  | "Needs samples"
+  | "Needs new samples"
+  | "Needs a check"
+  | "Off";
 
 export interface EnrollmentStatus {
   label: EnrollmentStatusLabel;
@@ -9,12 +14,18 @@ export interface EnrollmentStatus {
   type: "success" | "warning" | "default";
 }
 
-export function enrollmentStatus(
-  enrollment: Pick<EnrollmentOut, "enabled" | "sample_count" | "quality">,
-): EnrollmentStatus {
+type StatusSource = Pick<
+  EnrollmentOut,
+  "enabled" | "sample_count" | "quality" | "outdated_sample_count"
+>;
+
+export function enrollmentStatus(enrollment: StatusSource): EnrollmentStatus {
   if (!enrollment.enabled) return { label: "Off", tone: "default", type: "default" };
   if (enrollment.sample_count <= 0) {
     return { label: "Needs samples", tone: "warning", type: "warning" };
+  }
+  if ((enrollment.outdated_sample_count ?? 0) > 0) {
+    return { label: "Needs new samples", tone: "warning", type: "warning" };
   }
   if (!enrollment.quality?.usable) {
     return { label: "Needs a check", tone: "warning", type: "warning" };
@@ -22,9 +33,11 @@ export function enrollmentStatus(
   return { label: "Ready", tone: "success", type: "success" };
 }
 
-export function needsAttention(
-  enrollment: Pick<EnrollmentOut, "enabled" | "sample_count" | "quality">,
-): boolean {
+export function needsAttention(enrollment: StatusSource): boolean {
   if (!enrollment.enabled) return false;
-  return enrollment.sample_count <= 0 || !enrollment.quality?.usable;
+  return (
+    enrollment.sample_count <= 0 ||
+    (enrollment.outdated_sample_count ?? 0) > 0 ||
+    !enrollment.quality?.usable
+  );
 }

@@ -31,6 +31,7 @@ export interface EnrollmentOut {
   wyoming_min_confidence?: number | null;
   external_ids?: Record<string, string>;
   sample_count: number;
+  outdated_sample_count?: number;
   model_version: string | null;
   created_at: string;
   updated_at: string;

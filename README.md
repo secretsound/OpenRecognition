@@ -35,7 +35,7 @@ docker run -d --name openrecognition \
 
 Variables use the `OPENRECOGNITION_` prefix. The image already sets `HOST=0.0.0.0`, `PORT=8080`, `DATA_DIR=/data`, and `MODELS_DIR=/models`. `AUTH_REQUIRED` and `WEB_ENABLED` default to `true`. Set `WYOMING_ENABLED=true` and publish `10301` when Home Assistant should use the Wyoming proxy. MQTT stays off until `MQTT_ENABLED=true`. The [container guide](docker/README.md) lists every variable, the volume layout, and the release tags.
 
-Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) and sign in as `admin`. The API explorer is at [/docs](http://127.0.0.1:8080/docs).
+Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/). On a new data volume the console asks you to create the admin account. The API explorer is at [/docs](http://127.0.0.1:8080/docs).
 
 From Python 3.12: `pip install -e .`, then `openrecognition bootstrap` and `openrecognition serve`. Model downloads, the web console, and the Dev Container are in the docs below.
 
@@ -47,9 +47,11 @@ From Python 3.12: `pip install -e .`, then `openrecognition bootstrap` and `open
 | [Models](docs/models.md) | Which weights to download, and when to re-enroll |
 | [Architecture](docs/architecture.md) | How a request moves through the service |
 | [Deployment tiers](docs/deployment-tiers.md) | `edge`, `standard`, and `home` packs |
-| [Frigate](docs/integrations/frigate.md) | Snapshot URL ingest |
+| [Home Assistant](docs/integrations/home-assistant.md) | Wyoming, the custom component, and REST |
+| [Frigate](docs/integrations/frigate.md) | Snapshot URL ingest and a match automation |
 | [MCP](docs/integrations/mcp.md) | Assistants, Bifrost, HTTP headers, and OAuth sign-in |
 | [Container image](docker/README.md) | Run the image, mounts, environment variables |
+| [Helm](helm/openrecognition/values.yaml) | Kubernetes values for the same image |
 | [Web UI](src/web/README.md) | Console development |
 
 ## License

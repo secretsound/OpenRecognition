@@ -119,3 +119,22 @@ def test_backup_restore_roundtrip(client, auth_headers):
     finally:
         put_back = _restore(client, auth_headers, original.content)
         assert put_back.status_code == 200, put_back.text
+
+
+def test_backup_includes_kept_enrollment_media(client, auth_headers):
+    state = client.app.state.app_state
+    media = state.gallery.media_dir / "keep-probe"
+    media.write_bytes(b"enrollment-bytes")
+    try:
+        payload = client.get("/v1/admin/backup", headers=auth_headers)
+        assert payload.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(payload.content)) as archive:
+            assert "media/keep-probe" in archive.namelist()
+            assert archive.read("media/keep-probe") == b"enrollment-bytes"
+        media.unlink()
+        restored = _restore(client, auth_headers, payload.content)
+        assert restored.status_code == 200, restored.text
+        assert media.read_bytes() == b"enrollment-bytes"
+    finally:
+        if media.exists():
+            media.unlink()

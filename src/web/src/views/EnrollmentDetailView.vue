@@ -312,6 +312,20 @@ onMounted(async () => {
         {{ enrollment.duplicate_warning }}
       </NAlert>
 
+      <NAlert
+        v-if="(enrollment.outdated_sample_count ?? 0) > 0"
+        type="warning"
+        title="Add samples for the current model"
+        size="small"
+        :bordered="false"
+      >
+        {{ enrollment.outdated_sample_count }}
+        sample{{ enrollment.outdated_sample_count === 1 ? "" : "s" }}
+        {{ enrollment.outdated_sample_count === 1 ? "was" : "were" }}
+        saved with a different model. Matching still uses those samples until you add new ones.
+        <NButton v-if="canTeach" text type="primary" @click="openTeach">Add samples</NButton>
+      </NAlert>
+
       <section v-if="tab === 'overview'" class="detail-grid">
         <div class="or-stack">
           <div v-if="!tested || !enrollment.quality?.usable" class="or-surface or-surface--md">

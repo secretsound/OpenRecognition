@@ -5,7 +5,10 @@ import { enrollmentStatus } from "@/utils/enrollmentStatus";
 import Chip from "@/components/kit/Chip.vue";
 
 const props = defineProps<{
-  enrollment: Pick<EnrollmentOut, "enabled" | "sample_count" | "quality">;
+  enrollment: Pick<
+    EnrollmentOut,
+    "enabled" | "sample_count" | "quality" | "outdated_sample_count"
+  >;
 }>();
 
 const status = computed(() => enrollmentStatus(props.enrollment));

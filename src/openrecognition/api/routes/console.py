@@ -18,6 +18,8 @@ def _needs_attention(en) -> bool:
         return False
     if en.sample_count <= 0:
         return True
+    if en.outdated_sample_count:
+        return True
     return not (en.quality and en.quality.usable)
 
 
@@ -48,7 +50,11 @@ def console_overview(
         _to_out(e, quality.get(e["id"]), last_seen=seen.get(e["id"])) for e in rows
     ]
     attention = [e for e in enrollments if _needs_attention(e)][:6]
-    ready_count = sum(1 for e in enrollments if e.enabled and e.quality and e.quality.usable)
+    ready_count = sum(
+        1
+        for e in enrollments
+        if e.enabled and e.quality and e.quality.usable and not e.outdated_sample_count
+    )
 
     items, _total = state.recognition_logs.list_logs(
         limit=8,
