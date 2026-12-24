@@ -26,6 +26,7 @@ import TestModalityDialog from "@/components/TestModalityDialog.vue";
 import { resolveTestModalityFor, type TestModality } from "@/utils/testModality";
 import { canWrite } from "@/utils/roles";
 import { useAuth } from "@/composables/useAuth";
+import { t } from "@/i18n";
 
 const router = useRouter();
 const message = useMessage();
@@ -38,13 +39,13 @@ const typeFilter = ref<EnrollmentType | "all">("all");
 const showTestChooser = ref(false);
 const testTarget = ref<EnrollmentOut | null>(null);
 
-const typeChips: { value: EnrollmentType | "all"; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "person", label: "People" },
-  { value: "pet", label: "Pets" },
-  { value: "object", label: "Objects" },
-  { value: "sound", label: "Sounds" },
-];
+const typeChips = computed(() => [
+  { value: "all" as const, label: t("library.all") },
+  { value: "person" as const, label: t("library.people") },
+  { value: "pet" as const, label: t("library.pets") },
+  { value: "object" as const, label: t("library.objects") },
+  { value: "sound" as const, label: t("library.sounds") },
+]);
 
 const filtersActive = computed(() => search.value.trim().length > 0 || typeFilter.value !== "all");
 
@@ -54,7 +55,7 @@ function modalityChips(row: EnrollmentOut) {
     .filter((m) => m.sample_count > 0)
     .map((m) => ({
       key: m.modality,
-      label: `${m.sample_count} ${m.modality === "audio" ? "voice" : m.modality === "image" ? "face" : m.modality}`,
+      label: `${m.sample_count} ${m.modality === "audio" ? t("library.voice") : m.modality === "image" ? t("library.face") : m.modality}`,
       tone: (m.modality === "audio" ? "audio" : m.modality === "image" ? "image" : "default") as
         | "audio"
         | "image"
@@ -64,9 +65,9 @@ function modalityChips(row: EnrollmentOut) {
 
 function rowActions(row: EnrollmentOut) {
   return [
-    { label: "Open", key: "view" },
-    { label: "Recognize", key: "test" },
-    { label: row.enabled ? "Turn off" : "Turn on", key: "toggle" },
+    { label: t("library.open"), key: "view" },
+    { label: t("library.recognize"), key: "test" },
+    { label: row.enabled ? t("library.turnOff") : t("library.turnOn"), key: "toggle" },
   ];
 }
 
@@ -104,14 +105,14 @@ async function onRowAction(key: string, row: EnrollmentOut) {
       });
       await load();
     } catch (e) {
-      message.error(e instanceof Error ? e.message : "Update failed");
+      message.error(e instanceof Error ? e.message : t("library.updateFailed"));
     }
   }
 }
 
-const columns: DataTableColumns<EnrollmentOut> = [
+const columns = computed<DataTableColumns<EnrollmentOut>>(() => [
   {
-    title: "Name",
+    title: t("library.name"),
     key: "label",
     minWidth: 200,
     sorter: (a, b) => a.label.localeCompare(b.label),
@@ -123,7 +124,7 @@ const columns: DataTableColumns<EnrollmentOut> = [
     },
   },
   {
-    title: "Type",
+    title: t("library.type"),
     key: "type",
     width: 120,
     render(row) {
@@ -131,7 +132,7 @@ const columns: DataTableColumns<EnrollmentOut> = [
     },
   },
   {
-    title: "Samples",
+    title: t("library.samples"),
     key: "samples",
     minWidth: 160,
     render(row) {
@@ -145,7 +146,7 @@ const columns: DataTableColumns<EnrollmentOut> = [
     },
   },
   {
-    title: "Status",
+    title: t("library.status"),
     key: "status",
     width: 150,
     render(row) {
@@ -167,7 +168,7 @@ const columns: DataTableColumns<EnrollmentOut> = [
               {
                 quaternary: true,
                 size: "small",
-                "aria-label": `More actions for ${row.label}`,
+                "aria-label": t("library.moreActions", { name: row.label }),
                 onClick: (e: Event) => e.stopPropagation(),
               },
               { icon: () => h(NIcon, null, () => h(EllipsisVerticalOutline)) },
@@ -176,7 +177,7 @@ const columns: DataTableColumns<EnrollmentOut> = [
       );
     },
   },
-];
+]);
 
 function enrollmentRowProps(row: EnrollmentOut) {
   return {
@@ -196,7 +197,7 @@ async function load() {
     const qs = params.toString();
     rows.value = await api<EnrollmentOut[]>(qs ? `/v1/enrollments?${qs}` : "/v1/enrollments");
   } catch (e) {
-    loadError.value = loadFailureMessage(e, "Failed to load the library");
+    loadError.value = loadFailureMessage(e, t("library.loadFailed"));
     message.error(loadError.value);
   } finally {
     loading.value = false;
@@ -225,20 +226,20 @@ onMounted(load);
 
 <template>
   <div class="or-page">
-    <PageHeader title="Library" description="People, pets, objects, and sounds this server can recognize.">
+    <PageHeader :title="t('library.title')" :description="t('library.lead')">
       <template v-if="canWrite(role)" #action>
         <NButton type="primary" @click="router.push('/enrollments/new')">
           <template #icon>
             <NIcon><AddOutline /></NIcon>
           </template>
-          Add
+          {{ t("common.add") }}
         </NButton>
       </template>
       <template #extra>
         <FilterBar :active="filtersActive" @clear="clearFilters">
           <NInput
             v-model:value="search"
-            placeholder="Search by name"
+            :placeholder="t('library.search')"
             clearable
             style="width: min(100%, 240px)"
           />
@@ -261,27 +262,27 @@ onMounted(load);
     <ContentSkeleton v-if="loading && !rows.length" variant="table" />
     <EmptyState
       v-else-if="!loading && loadError"
-      title="Couldn't load the library"
+      :title="t('library.loadFailed')"
       :description="loadError"
-      action-label="Retry"
+      :action-label="t('common.retry')"
       @action="load"
     />
     <EmptyState
       v-else-if="!loading && rows.length === 0 && !filtersActive"
-      :title="libraryLimited ? 'No profiles in your groups' : 'Nothing enrolled yet'"
+      :title="libraryLimited ? t('library.emptyGroups') : t('library.empty')"
       :description="
         libraryLimited
-          ? 'This account only sees profiles assigned to its groups. Ask an admin if someone is missing.'
+          ? t('library.emptyGroupsLead')
           : canWrite(role)
-            ? 'Add a person, pet, object, or sound to start recognizing them.'
-            : 'An operator or admin can add people, pets, objects, and sounds here.'
+            ? t('library.emptyWrite')
+            : t('library.emptyRead')
       "
       :icon="PeopleOutline"
-      :action-label="canWrite(role) && !libraryLimited ? 'Add' : undefined"
+      :action-label="canWrite(role) && !libraryLimited ? t('common.add') : undefined"
       @action="router.push('/enrollments/new')"
     />
     <p v-else-if="!loading && rows.length === 0 && filtersActive" class="or-muted" style="text-align: center">
-      Nothing matches.
+      {{ t("library.noMatch") }}
     </p>
     <template v-else>
       <DataList :items="rows" :get-key="(row) => row.id">
@@ -307,18 +308,18 @@ onMounted(load);
             <span class="or-list-card__meta">
               <TypeTag :type="item.type" />
               <StatusPill :enrollment="item" />
-              <span>{{ item.sample_count }} samples</span>
+              <span>{{ t("library.sampleCount", { n: item.sample_count }) }}</span>
             </span>
           </button>
         </template>
       </DataList>
       <p class="or-footer-count">
-        {{ rows.length }} {{ filtersActive ? "matching" : "in the library" }}
+        {{ rows.length }} {{ filtersActive ? t("library.matching") : t("library.inLibrary") }}
       </p>
     </template>
     <TestModalityDialog
       :show="showTestChooser"
-      :label="testTarget?.label ?? 'This enrollment'"
+      :label="testTarget?.label ?? t('library.thisEnrollment')"
       @update:show="showTestChooser = $event"
       @pick="pickTestModality"
     />

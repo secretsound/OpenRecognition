@@ -23,6 +23,18 @@ class OpenRecognitionConnectionError(OpenRecognitionError):
     """Network or timeout failure."""
 
 
+class OpenRecognitionSslError(OpenRecognitionConnectionError):
+    """TLS certificate could not be verified."""
+
+
+def _is_ssl_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    return any(
+        token in text
+        for token in ("ssl", "certificate", "cert verify", "tlsv1", "handshake")
+    )
+
+
 class OpenRecognitionClient:
     """Thin async client for OpenRecognition v1 endpoints."""
 
@@ -71,6 +83,11 @@ class OpenRecognitionClient:
         except httpx.TimeoutException as exc:
             raise OpenRecognitionConnectionError("Request timed out") from exc
         except httpx.HTTPError as exc:
+            if _is_ssl_error(exc):
+                raise OpenRecognitionSslError(
+                    "Could not verify the SSL certificate. "
+                    "Turn off Verify SSL for a self-signed LAN certificate."
+                ) from exc
             raise OpenRecognitionConnectionError(str(exc)) from exc
 
         if resp.status_code in (401, 403):
@@ -185,7 +202,7 @@ class OpenRecognitionClient:
         payload = {
             "url": url,
             "events": events or ["recognition.match", "recognition.unknown"],
-            "filters": filters or {"types": ["person"]},
+            "filters": filters if filters is not None else {},
             "debounce_seconds": debounce_seconds,
         }
         return await self._request("POST", "/v1/integrations/webhooks", json=payload)

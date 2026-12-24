@@ -108,6 +108,10 @@ def source_display(meta: SampleMeta) -> str:
         if meta.phrase_text:
             return meta.phrase_text
         return "Learned from a match"
+    if meta.source == "url":
+        if meta.original_filename:
+            return f"Web address: {meta.original_filename}"
+        return "Web address"
     if meta.original_filename:
         return f"Upload: {meta.original_filename}"
     return "File upload"

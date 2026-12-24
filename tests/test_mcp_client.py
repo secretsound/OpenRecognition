@@ -26,6 +26,7 @@ def test_catalog_has_expected_tools():
     names = {t["name"] for t in MCP_TOOLS}
     assert "audio_gate" in names
     assert "enroll_from_paths" in names
+    assert "add_sample_from_url" in names
     assert "get_setup" in names
     assert "recommend_setup" in names
     assert "recognize_video" in names

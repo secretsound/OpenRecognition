@@ -754,6 +754,7 @@ export interface RecognitionLogOut {
   dry_run: boolean;
   details: RecognitionLogDetails | null;
   created_at: string;
+  media_available?: boolean;
 }
 
 export interface RecognitionLogGateScores {
@@ -786,6 +787,7 @@ export interface RecognitionLogDetails {
   speaker_model_version?: string;
   gate_scores?: RecognitionLogGateScores;
   speaker_candidates?: RecognitionLogSpeakerCandidate[];
+  source_url?: string;
   timing_ms?: {
     identify?: number;
     upstream?: number;

@@ -1,6 +1,7 @@
 import type { RecognizeResponse, RecognitionLogOut } from "@/types/api";
 import { pct } from "@/utils/confidence";
-import { formatLogEvent, formatLogMedia } from "@/utils/logEvent";
+import { formatLogEvent, formatLogMedia, translateLogSummary, translateReason } from "@/utils/logEvent";
+import { t } from "@/i18n";
 
 export type VerdictKind = "match" | "closest" | "unknown" | "rejected" | "empty" | "event";
 
@@ -17,7 +18,7 @@ export interface Verdict {
 
 function mediaWord(modality: string | null | undefined): string {
   const word = formatLogMedia(modality).toLowerCase();
-  return word === "—" ? "media" : word;
+  return word === "—" ? t("verdict.media") : word;
 }
 
 export function verdictFromRecognize(
@@ -25,7 +26,7 @@ export function verdictFromRecognize(
   opts?: { minConfidence?: number },
 ): Verdict {
   if (result.gate === "reject") {
-    const reason = result.reason || "not speech";
+    const reason = translateReason(result.reason) || t("reason.notSpeech");
     let extra = "";
     if (result.scores) {
       const top = Object.entries(result.scores).sort((a, b) => b[1] - a[1])[0];
@@ -33,7 +34,7 @@ export function verdictFromRecognize(
     }
     return {
       kind: "rejected",
-      sentence: `Rejected: ${reason}${extra}`,
+      sentence: t("verdict.rejected", { reason, extra }),
       label: null,
       type: null,
       entityId: null,
@@ -47,10 +48,15 @@ export function verdictFromRecognize(
   const best = [...known].sort((a, b) => b.confidence - a.confidence)[0];
   if (best) {
     const needed = best.threshold_used ?? opts?.minConfidence ?? null;
-    const neededPart = needed != null ? ` (needed ${pct(needed)})` : "";
+    const neededPart = needed != null ? t("verdict.needed", { n: pct(needed) }) : "";
     return {
       kind: "match",
-      sentence: `Matched ${best.label} by ${mediaWord(best.modality)} · ${pct(best.confidence)}${neededPart}`,
+      sentence: t("verdict.matched", {
+        name: best.label,
+        media: mediaWord(best.modality),
+        score: pct(best.confidence),
+        needed: neededPart,
+      }),
       label: best.label,
       type: best.type,
       entityId: best.entity_id,
@@ -64,10 +70,14 @@ export function verdictFromRecognize(
   const top = [...candidates].sort((a, b) => b.confidence - a.confidence)[0];
   if (top) {
     const needed = top.threshold_used ?? opts?.minConfidence ?? null;
-    const neededPart = needed != null ? `, needed ${pct(needed)}` : "";
+    const neededPart = needed != null ? t("verdict.closestNeeded", { n: pct(needed) }) : "";
     return {
       kind: "closest",
-      sentence: `Closest was ${top.label} at ${pct(top.confidence)}${neededPart}`,
+      sentence: t("verdict.closest", {
+        name: top.label,
+        score: pct(top.confidence),
+        needed: neededPart,
+      }),
       label: top.label,
       type: top.type,
       entityId: top.entity_id,
@@ -81,7 +91,7 @@ export function verdictFromRecognize(
   if (unknown) {
     return {
       kind: "unknown",
-      sentence: `Below threshold — closest hit ${pct(unknown.confidence)}`,
+      sentence: t("verdict.below", { score: pct(unknown.confidence) }),
       label: null,
       type: unknown.type,
       entityId: unknown.entity_id,
@@ -93,7 +103,7 @@ export function verdictFromRecognize(
 
   return {
     kind: "empty",
-    sentence: "Nothing in the library was close enough",
+    sentence: t("verdict.nothingClose"),
     label: null,
     type: null,
     entityId: null,
@@ -106,9 +116,14 @@ export function verdictFromRecognize(
 export function verdictFromLog(row: RecognitionLogOut): Verdict {
   const media = mediaWord(row.modality);
   if (row.event === "recognition.match") {
+    const name = row.label ?? t("verdict.someone");
+    const sentence =
+      row.confidence != null
+        ? t("verdict.matched", { name, media, score: pct(row.confidence), needed: "" })
+        : t("verdict.matched", { name, media, score: "", needed: "" }).replace(" · ", "");
     return {
       kind: "match",
-      sentence: `Matched ${row.label ?? "someone"} by ${media}${row.confidence != null ? ` · ${pct(row.confidence)}` : ""}`,
+      sentence,
       label: row.label,
       type: null,
       entityId: row.entity_id,
@@ -121,8 +136,11 @@ export function verdictFromLog(row: RecognitionLogOut): Verdict {
     return {
       kind: "unknown",
       sentence: row.label
-        ? `Closest was ${row.label}${row.confidence != null ? ` at ${pct(row.confidence)}` : ""}, below threshold`
-        : "Nobody matched",
+        ? t("verdict.closestScore", {
+            name: row.label,
+            score: row.confidence != null ? ` ${pct(row.confidence)}` : "",
+          })
+        : t("verdict.nobody"),
       label: row.label,
       type: null,
       entityId: row.entity_id,
@@ -134,7 +152,7 @@ export function verdictFromLog(row: RecognitionLogOut): Verdict {
   if (row.event === "recognition.no_match") {
     return {
       kind: "empty",
-      sentence: row.summary || "No match",
+      sentence: translateLogSummary(row) || t("verdict.noMatch"),
       label: row.label,
       type: null,
       entityId: row.entity_id,
@@ -146,7 +164,9 @@ export function verdictFromLog(row: RecognitionLogOut): Verdict {
   if (row.event === "recognition.gate_reject") {
     return {
       kind: "rejected",
-      sentence: row.reason ? `Rejected: ${row.reason}` : "Rejected: not speech",
+      sentence: row.reason
+        ? t("verdict.rejected", { reason: translateReason(row.reason), extra: "" })
+        : t("verdict.notSpeech"),
       label: null,
       type: null,
       entityId: null,
@@ -157,7 +177,7 @@ export function verdictFromLog(row: RecognitionLogOut): Verdict {
   }
   return {
     kind: "event",
-    sentence: row.summary || formatLogEvent(row.event),
+    sentence: translateLogSummary(row) || formatLogEvent(row.event),
     label: row.label,
     type: null,
     entityId: row.entity_id,

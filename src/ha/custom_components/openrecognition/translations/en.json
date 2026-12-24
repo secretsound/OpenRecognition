@@ -10,15 +10,35 @@
           "verify_ssl": "Verify SSL certificate",
           "register_webhook": "Register recognition webhook on the server"
         }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The API key for {url} was rejected. Enter a current key.",
+        "data": {
+          "api_key": "API key"
+        }
+      },
+      "reconfigure": {
+        "title": "Update OpenRecognition",
+        "description": "Change the server URL, API key, SSL check, or webhook registration.",
+        "data": {
+          "url": "Server URL",
+          "api_key": "API key",
+          "verify_ssl": "Verify SSL certificate",
+          "register_webhook": "Register recognition webhook on the server"
+        }
       }
     },
     "error": {
       "cannot_connect": "Cannot connect to OpenRecognition",
       "invalid_auth": "Invalid API key or missing scopes",
+      "invalid_ssl": "Could not verify the SSL certificate. Turn off Verify SSL for a self-signed LAN certificate.",
       "unknown": "Unexpected error"
     },
     "abort": {
-      "already_configured": "Already configured"
+      "already_configured": "Already configured",
+      "reauth_successful": "API key updated",
+      "reconfigure_successful": "Connection updated"
     }
   },
   "options": {
@@ -37,7 +57,14 @@
     "error": {
       "cannot_connect": "Cannot connect to OpenRecognition",
       "invalid_auth": "Invalid API key or missing scopes",
+      "invalid_ssl": "Could not verify the SSL certificate. Turn off Verify SSL for a self-signed LAN certificate.",
       "unknown": "Unexpected error"
+    }
+  },
+  "issues": {
+    "webhook_register_failed": {
+      "title": "OpenRecognition webhook was not registered",
+      "description": "Home Assistant could not tell OpenRecognition where to send recognition events: {error}"
     }
   }
 }

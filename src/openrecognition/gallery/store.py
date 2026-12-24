@@ -521,6 +521,30 @@ class GalleryStore:
             )
         return samples
 
+    def sample_media(
+        self, enrollment_id: str, sample_id: str
+    ) -> tuple[Path, str | None, str | None] | None:
+        row = self.db.fetchone(
+            """SELECT e.enrollment_id, e.content_type, e.original_filename, m.path
+               FROM embeddings e
+               LEFT JOIN enrollment_media m ON m.embedding_id = e.id
+               WHERE e.id = ?""",
+            (sample_id,),
+        )
+        if not row or row["enrollment_id"] != enrollment_id:
+            return None
+        path = _row_get(row, "path")
+        if not path:
+            return None
+        media_path = Path(path)
+        if not media_path.is_file():
+            return None
+        return (
+            media_path,
+            _row_get(row, "content_type"),
+            _row_get(row, "original_filename"),
+        )
+
     def delete_sample(self, sample_id: str) -> bool:
         row = self.db.fetchone(
             "SELECT enrollment_id, model_version FROM embeddings WHERE id = ?",

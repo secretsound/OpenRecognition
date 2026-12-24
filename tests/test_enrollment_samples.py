@@ -173,6 +173,7 @@ def test_add_sample_from_url(client, auth_headers, monkeypatch):
     assert samples[0]["modality"] == "image"
     assert samples[0]["source"] == "url"
     assert samples[0]["original_filename"] == "snap.png"
+    assert samples[0]["source_label"] == "Web address: snap.png"
 
 
 def test_add_sample_from_url_rejects_loopback(client, auth_headers):

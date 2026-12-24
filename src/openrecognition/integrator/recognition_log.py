@@ -28,6 +28,11 @@ class RecognitionLogService:
     def __init__(self, db: Database):
         self.db = db
         self.retention_days: int = 0
+        self._media_available = None
+
+    def set_media_check(self, check) -> None:
+        """Attach a request_id -> bool lookup for recent recognition media."""
+        self._media_available = check
 
     def set_retention_days(self, days: int) -> None:
         self.retention_days = max(0, int(days))
@@ -115,6 +120,9 @@ class RecognitionLogService:
             "dry_run": dry_run,
             "details": details,
             "created_at": created_at,
+            "media_available": bool(
+                request_id and self._media_available and self._media_available(request_id)
+            ),
         }
         try:
             from openrecognition.api.routes.events import publish_event
@@ -248,6 +256,45 @@ class RecognitionLogService:
             }
             )
         return items, total
+
+    def get_log(self, log_id: str) -> dict[str, Any] | None:
+        row = self.db.fetchone(
+            """SELECT id, event, modality, label, entity_id, confidence,
+                      camera_id, zone, request_id, gate, reason, summary,
+                      actor_type, actor_id, actor_name, latency_ms, dry_run, details, created_at
+               FROM recognition_logs WHERE id = ?""",
+            (log_id,),
+        )
+        if not row:
+            return None
+        raw_details = _row_get(row, "details")
+        parsed_details = None
+        if raw_details:
+            try:
+                parsed_details = json.loads(raw_details)
+            except json.JSONDecodeError:
+                parsed_details = None
+        return {
+            "id": row["id"],
+            "event": row["event"],
+            "modality": row["modality"],
+            "label": row["label"],
+            "entity_id": row["entity_id"],
+            "confidence": row["confidence"],
+            "camera_id": row["camera_id"],
+            "zone": row["zone"],
+            "request_id": row["request_id"],
+            "gate": row["gate"],
+            "reason": _row_get(row, "reason"),
+            "summary": _row_get(row, "summary"),
+            "actor_type": row["actor_type"],
+            "actor_id": row["actor_id"],
+            "actor_name": row["actor_name"],
+            "latency_ms": row["latency_ms"],
+            "dry_run": bool(_row_get(row, "dry_run", 0)),
+            "details": parsed_details,
+            "created_at": row["created_at"],
+        }
 
 
 def _row_get(row, key: str, default=None):

@@ -10,7 +10,11 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api_client import OpenRecognitionClient, OpenRecognitionError
+from .api_client import (
+    OpenRecognitionAuthError,
+    OpenRecognitionClient,
+    OpenRecognitionError,
+)
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,16 +67,33 @@ class OpenRecognitionCoordinator(DataUpdateCoordinator[CoordinatorData]):
         self.client = client
         self.entry_id = entry_id
         self.data = CoordinatorData()
+        self.webhook_error: str | None = None
+        self.webhook_registered = False
 
     async def _async_update_data(self) -> CoordinatorData:
         try:
-            enrollments = await self.client.list_enrollments(etype="person")
+            enrollments = await self.client.list_enrollments()
             presence = await self.client.get_presence()
+        except OpenRecognitionAuthError as exc:
+            from homeassistant.exceptions import ConfigEntryAuthFailed
+
+            raise ConfigEntryAuthFailed(str(exc)) from exc
         except OpenRecognitionError as exc:
             raise UpdateFailed(str(exc)) from exc
 
         last_match = self.data.last_match if self.data else LastMatch()
         last_speaker = self.data.last_speaker if self.data else LastMatch()
+        if last_match.label is None and presence:
+            newest = max(presence, key=lambda row: str(row.get("last_seen_at") or ""))
+            last_match = LastMatch(
+                label=newest.get("label"),
+                enrollment_id=newest.get("enrollment_id"),
+                confidence=newest.get("confidence"),
+                modality=newest.get("last_modality"),
+                event="presence",
+            )
+            if last_speaker.label is None and newest.get("last_modality") == "audio":
+                last_speaker = last_match
         return CoordinatorData(
             enrollments=enrollments,
             presence=presence,

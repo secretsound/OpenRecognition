@@ -1,9 +1,22 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
-import { NButton, NIcon, NModal, NTag, NTimeline, NTimelineItem } from "naive-ui";
+import {
+  NButton,
+  NForm,
+  NFormItem,
+  NIcon,
+  NInput,
+  NModal,
+  NSelect,
+  NTag,
+  NTimeline,
+  NTimelineItem,
+  useMessage,
+} from "naive-ui";
 import { ChevronBackOutline, ChevronForwardOutline } from "@vicons/ionicons5";
-import type { RecognitionLogOut } from "@/types/api";
+import { api, apiBlob, apiForm, ApiError } from "@/api/client";
+import type { EnrollmentOut, EnrollmentType, RecognitionLogOut } from "@/types/api";
 import { canWrite } from "@/utils/roles";
 import { useAuth } from "@/composables/useAuth";
 import SegmentedControl from "@/components/kit/SegmentedControl.vue";
@@ -17,6 +30,7 @@ import {
   storyTitle,
   technicalRows,
 } from "@/utils/activityStory";
+import { t } from "@/i18n";
 
 const show = defineModel<boolean>("show", { required: true });
 
@@ -26,6 +40,11 @@ const props = defineProps<{
 
 const router = useRouter();
 const { role } = useAuth();
+const message = useMessage();
+const showCreate = ref(false);
+const createLabel = ref("");
+const createType = ref<EnrollmentType>("person");
+const creating = ref(false);
 
 const entries = computed(() => props.logs ?? []);
 const title = computed(() => storyTitle(entries.value));
@@ -41,10 +60,10 @@ const canCreateProfile = computed(() => {
 });
 const tab = ref<"story" | "technical">("story");
 const techIndex = ref(0);
-const tabOptions = [
-  { value: "story" as const, label: "What happened" },
-  { value: "technical" as const, label: "Technical details" },
-];
+const tabOptions = computed(() => [
+  { value: "story" as const, label: t("activity.whatHappened") },
+  { value: "technical" as const, label: t("activity.technical") },
+]);
 const techLog = computed(() => entries.value[techIndex.value] ?? entries.value[0] ?? null);
 const techQuote = computed(() => (techLog.value ? activityBlurb(techLog.value) : ""));
 
@@ -68,9 +87,76 @@ function openEnrollment() {
   void router.push(`/enrollments/${targetId.value}`);
 }
 
+function sourceLog(): RecognitionLogOut | null {
+  return (
+    entries.value.find(
+      (log) => log.event === "recognition.unknown" || log.event === "recognition.no_match",
+    ) ??
+    entries.value[0] ??
+    null
+  );
+}
+
 function createProfile() {
-  show.value = false;
-  void router.push("/enrollments/new");
+  const log = sourceLog();
+  createLabel.value = "";
+  createType.value = log?.modality === "audio" ? "person" : "person";
+  showCreate.value = true;
+}
+
+async function mediaFile(log: RecognitionLogOut): Promise<File | null> {
+  if (log.media_available === false) return null;
+  try {
+    const blob = await apiBlob(`/v1/admin/logs/${encodeURIComponent(log.id)}/media`);
+    const ext =
+      log.modality === "audio" ? "wav" : log.modality === "video" ? "mp4" : "jpg";
+    return new File([blob], `event.${ext}`, { type: blob.type || "application/octet-stream" });
+  } catch {
+    return null;
+  }
+}
+
+async function submitCreate() {
+  const label = createLabel.value.trim();
+  if (!label) {
+    message.warning(t("recognize.nameRequired"));
+    return;
+  }
+  const log = sourceLog();
+  creating.value = true;
+  try {
+    const file = log ? await mediaFile(log) : null;
+    const form = new FormData();
+    form.append("type", createType.value);
+    form.append("label", label);
+    form.append("enabled", "true");
+    if (file) form.append("files", file);
+    const created = await apiForm<EnrollmentOut>("/v1/enrollments", form);
+    const sourceUrl = log?.details?.source_url?.trim();
+    if (!file && sourceUrl) {
+      try {
+        await api<EnrollmentOut>(`/v1/enrollments/${created.id}/samples/url`, {
+          method: "POST",
+          json: { url: sourceUrl },
+        });
+      } catch (e) {
+        message.warning(
+          e instanceof ApiError
+            ? t("recognize.createdPhotoFailed", { name: created.label, error: e.message })
+            : t("recognize.createdAddSample", { name: created.label }),
+        );
+      }
+    } else if (!file && !sourceUrl) {
+      message.info(t("recognize.createdAddSample", { name: created.label }));
+    }
+    showCreate.value = false;
+    show.value = false;
+    void router.push({ path: `/enrollments/${created.id}`, query: { tab: "samples" } });
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : t("recognize.createFailed"));
+  } finally {
+    creating.value = false;
+  }
 }
 </script>
 
@@ -85,10 +171,10 @@ function createProfile() {
     <template v-if="entries.length">
       <div class="log-meta">
         <span>{{ meta }}</span>
-        <NTag v-if="practice" size="small" :bordered="false" round class="log-meta__tag">Practice</NTag>
+        <NTag v-if="practice" size="small" :bordered="false" round class="log-meta__tag">{{ t("activity.practice") }}</NTag>
       </div>
 
-      <SegmentedControl v-model="tab" class="log-tabs" aria-label="Event details" :options="tabOptions" />
+      <SegmentedControl v-model="tab" class="log-tabs" :aria-label="t('activity.detailsTitle')" :options="tabOptions" />
 
       <NTimeline v-if="tab === 'story'" class="log-timeline" size="medium">
         <NTimelineItem
@@ -107,9 +193,9 @@ function createProfile() {
               <span class="log-people__name">{{ person.label }}</span>
               <span class="log-people__score">
                 {{ person.score }}
-                <template v-if="person.bar"> · bar {{ person.bar }}</template>
+                <template v-if="person.bar"> · {{ t("activity.bar", { n: person.bar }) }}</template>
               </span>
-              <span class="log-people__status">{{ person.passed ? "Passed" : "Below" }}</span>
+              <span class="log-people__status">{{ person.passed ? t("activity.passed") : t("activity.below") }}</span>
             </li>
           </ul>
           <p
@@ -127,7 +213,7 @@ function createProfile() {
           <NButton
             quaternary
             circle
-            aria-label="Previous command"
+            :aria-label="t('activity.prev')"
             :disabled="techIndex === 0"
             @click="stepTech(-1)"
           >
@@ -136,13 +222,13 @@ function createProfile() {
             </template>
           </NButton>
           <div class="log-pager__copy">
-            <span class="log-pager__count">{{ techIndex + 1 }} of {{ entries.length }}</span>
+            <span class="log-pager__count">{{ t("activity.of", { n: techIndex + 1, total: entries.length }) }}</span>
             <span v-if="techQuote && techQuote !== '—'" class="log-pager__quote">{{ techQuote }}</span>
           </div>
           <NButton
             quaternary
             circle
-            aria-label="Next command"
+            :aria-label="t('activity.next')"
             :disabled="techIndex >= entries.length - 1"
             @click="stepTech(1)"
           >
@@ -159,7 +245,7 @@ function createProfile() {
             <p v-for="(line, index) in event.lines" :key="`${event.key}-${index}`">{{ line }}</p>
           </div>
           <div class="log-block log-block--quiet">
-            <h5>Record</h5>
+            <h5>{{ t("activity.record") }}</h5>
             <dl class="log-tech-list">
               <div v-for="row in technicalRows(techLog)" :key="`${techLog.id}-${row.label}`">
                 <dt>{{ row.label }}</dt>
@@ -171,10 +257,48 @@ function createProfile() {
       </div>
 
       <div v-if="targetId || canCreateProfile" class="log-actions">
-        <NButton v-if="targetId" type="primary" secondary @click="openEnrollment">Open enrollment</NButton>
+        <NButton v-if="targetId" type="primary" secondary @click="openEnrollment">{{ t("activity.openEnrollment") }}</NButton>
         <NButton v-if="canCreateProfile" type="primary" secondary @click="createProfile">
-          Create a profile
+          {{ t("activity.createProfile") }}
         </NButton>
+      </div>
+    </template>
+  </NModal>
+
+  <NModal
+    v-model:show="showCreate"
+    preset="card"
+    :title="t('activity.createTitle')"
+    class="or-modal"
+    :mask-closable="!creating"
+  >
+    <p class="or-muted or-small" style="margin: 0 0 12px">
+      {{
+        sourceLog()?.media_available !== false || sourceLog()?.details?.source_url
+          ? t("activity.clipKept")
+          : t("activity.clipGone")
+      }}
+    </p>
+    <NForm label-placement="top">
+      <NFormItem :label="t('common.name')">
+        <NInput v-model:value="createLabel" placeholder="Ada" />
+      </NFormItem>
+      <NFormItem :label="t('recognize.type')">
+        <NSelect
+          v-model:value="createType"
+          :options="[
+            { label: t('recognize.person'), value: 'person' },
+            { label: t('recognize.pet'), value: 'pet' },
+            { label: t('recognize.object'), value: 'object' },
+            { label: t('recognize.sound'), value: 'sound' },
+          ]"
+        />
+      </NFormItem>
+    </NForm>
+    <template #footer>
+      <div class="or-modal-footer">
+        <NButton @click="showCreate = false">{{ t("common.cancel") }}</NButton>
+        <NButton type="primary" :loading="creating" @click="submitCreate">{{ t("common.create") }}</NButton>
       </div>
     </template>
   </NModal>

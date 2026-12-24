@@ -14,6 +14,7 @@ from openrecognition.api.routes.recognize import (
     _meta,
     _min_confidence,
     _return_unknown,
+    _stash_media,
 )
 from openrecognition.app_state import AppState
 from openrecognition.inference.video_demux import VideoDecodeError, validate_video_clip
@@ -122,6 +123,14 @@ async def create_job(
 ):
     job_id = str(uuid.uuid4())
     data = await file.read()
+    _stash_media(
+        state,
+        job_id,
+        data,
+        modality="video",
+        filename=file.filename or "clip.mp4",
+        content_type=file.content_type or "video/mp4",
+    )
     limits = state.video_limits()
     try:
         validate_video_clip(

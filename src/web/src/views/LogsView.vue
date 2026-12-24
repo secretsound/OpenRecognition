@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from "vue";
+import { computed, h, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
 import {
   NDataTable,
   NButton,
@@ -32,9 +33,11 @@ import {
   type ActivityGroup,
 } from "@/utils/activityStory";
 import { useEventStream } from "@/composables/useEventStream";
+import { t } from "@/i18n";
 
 const PAGE_SIZE = 40;
 
+const route = useRoute();
 const message = useMessage();
 const loading = ref(true);
 const loadingMore = ref(false);
@@ -54,27 +57,27 @@ const filtersActive = computed(
   () => !!eventFilter.value || !!modalityFilter.value || !!labelFilter.value.trim(),
 );
 
-const eventOptions: SelectOption[] = [
-  { label: "All events", value: "" },
-  { label: "Match", value: "recognition.match" },
-  { label: "Unknown", value: "recognition.unknown" },
-  { label: "No match", value: "recognition.no_match" },
-  { label: "Speech check", value: "recognition.gate" },
-  { label: "Speech check rejected", value: "recognition.gate_reject" },
-  { label: "Transcript", value: "wyoming.transcript" },
-  { label: "Blocked", value: "wyoming.blocked" },
-  { label: "Nothing heard", value: "wyoming.empty" },
-  { label: "Created", value: "enrollment.created" },
-  { label: "Samples added", value: "enrollment.samples_added" },
-];
+const eventOptions = computed<SelectOption[]>(() => [
+  { label: t("activity.allEvents"), value: "" },
+  { label: t("activity.match"), value: "recognition.match" },
+  { label: t("activity.unknown"), value: "recognition.unknown" },
+  { label: t("activity.noMatch"), value: "recognition.no_match" },
+  { label: t("activity.speechCheck"), value: "recognition.gate" },
+  { label: t("activity.speechRejected"), value: "recognition.gate_reject" },
+  { label: t("activity.transcript"), value: "wyoming.transcript" },
+  { label: t("activity.blocked"), value: "wyoming.blocked" },
+  { label: t("activity.nothingHeard"), value: "wyoming.empty" },
+  { label: t("activity.created"), value: "enrollment.created" },
+  { label: t("activity.samplesAdded"), value: "enrollment.samples_added" },
+]);
 
-const modalityOptions: SelectOption[] = [
-  { label: "All media", value: "" },
-  { label: "Voice", value: "audio" },
-  { label: "Photo", value: "image" },
-  { label: "Video", value: "video" },
-  { label: "Library", value: "enrollment" },
-];
+const modalityOptions = computed<SelectOption[]>(() => [
+  { label: t("activity.allMedia"), value: "" },
+  { label: t("recognize.voice"), value: "audio" },
+  { label: t("recognize.photo"), value: "image" },
+  { label: t("recognize.video"), value: "video" },
+  { label: t("library.title"), value: "enrollment" },
+]);
 
 function eventTagType(event: string) {
   if (event === "recognition.match") return "success";
@@ -89,7 +92,7 @@ function eventTagType(event: string) {
 }
 
 function formatConfidence(row: RecognitionLogOut) {
-  if (row.event.startsWith("enrollment.")) return "n/a";
+  if (row.event.startsWith("enrollment.")) return t("activity.na");
   if (row.confidence == null) return "—";
   return `${Math.round(row.confidence * 100)}%`;
 }
@@ -99,10 +102,27 @@ function openDetail(group: ActivityGroup) {
   showDetail.value = true;
 }
 
+async function openFromQuery() {
+  const id = route.query.id;
+  if (typeof id !== "string" || !id) return;
+  const group = groups.value.find((row) => row.logs.some((log) => log.id === id));
+  if (group) {
+    openDetail(group);
+    return;
+  }
+  try {
+    const log = await api<RecognitionLogOut>(`/v1/admin/logs/${encodeURIComponent(id)}`);
+    selectedLogs.value = [log];
+    showDetail.value = true;
+  } catch {
+    /* The list still shows; a missing id is not a page error. */
+  }
+}
+
 function formatActor(row: RecognitionLogOut) {
   if (!row.actor_name && !row.actor_type) return "—";
   const kind =
-    row.actor_type === "api_key" ? "key" : row.actor_type === "user" ? "user" : row.actor_type ?? "";
+    row.actor_type === "api_key" ? t("story.apiKey") : row.actor_type === "user" ? t("story.user") : row.actor_type ?? "";
   return row.actor_name ? `${row.actor_name}${kind ? ` (${kind})` : ""}` : kind || "—";
 }
 
@@ -118,9 +138,9 @@ function queryParams(offset: number) {
   return params;
 }
 
-const columns: DataTableColumns<ActivityGroup> = [
+const columns = computed<DataTableColumns<ActivityGroup>>(() => [
   {
-    title: "Time",
+    title: t("activity.time"),
     key: "created_at",
     width: 120,
     render(row) {
@@ -129,7 +149,7 @@ const columns: DataTableColumns<ActivityGroup> = [
     },
   },
   {
-    title: "Event",
+    title: t("activity.event"),
     key: "event",
     width: 220,
     render(row) {
@@ -145,13 +165,13 @@ const columns: DataTableColumns<ActivityGroup> = [
           ? h(NTag, { size: "small", bordered: false, round: true }, () => String(row.logs.length))
           : null,
         latest?.dry_run
-          ? h(NTag, { size: "small", type: "default", bordered: false, round: true }, () => "Practice")
+          ? h(NTag, { size: "small", type: "default", bordered: false, round: true }, () => t("common.practice"))
           : null,
       ]);
     },
   },
   {
-    title: "Label",
+    title: t("library.name"),
     key: "label",
     minWidth: 140,
     ellipsis: { tooltip: true },
@@ -160,7 +180,7 @@ const columns: DataTableColumns<ActivityGroup> = [
     },
   },
   {
-    title: "Details",
+    title: t("activity.details"),
     key: "summary",
     minWidth: 180,
     ellipsis: { tooltip: true },
@@ -169,7 +189,7 @@ const columns: DataTableColumns<ActivityGroup> = [
     },
   },
   {
-    title: "Score",
+    title: t("activity.score"),
     key: "confidence",
     width: 72,
     render(row) {
@@ -182,7 +202,7 @@ const columns: DataTableColumns<ActivityGroup> = [
     },
   },
   {
-    title: "Media",
+    title: t("activity.media"),
     key: "modality",
     width: 88,
     render(row) {
@@ -190,7 +210,7 @@ const columns: DataTableColumns<ActivityGroup> = [
     },
   },
   {
-    title: "Actor",
+    title: t("activity.actor"),
     key: "actor_name",
     minWidth: 140,
     ellipsis: { tooltip: true },
@@ -213,7 +233,7 @@ const columns: DataTableColumns<ActivityGroup> = [
           {
             quaternary: true,
             size: "small",
-            title: "View details",
+            title: t("activity.viewDetails"),
             onClick: (e: Event) => {
               e.stopPropagation();
               openDetail(row);
@@ -226,7 +246,7 @@ const columns: DataTableColumns<ActivityGroup> = [
       );
     },
   },
-];
+]);
 
 async function fetchPage(append: boolean) {
   if (append) {
@@ -247,7 +267,7 @@ async function fetchPage(append: boolean) {
     total.value = res.total;
     loadError.value = null;
   } catch (e) {
-    loadError.value = loadFailureMessage(e, "Failed to load logs");
+    loadError.value = loadFailureMessage(e, t("activity.loadError"));
     if (!append) message.error(loadError.value);
   } finally {
     loading.value = false;
@@ -299,20 +319,34 @@ useEventStream((event) => {
   total.value += 1;
 });
 
-onMounted(load);
+onMounted(async () => {
+  await load();
+  await openFromQuery();
+});
+watch(
+  () => route.query.id,
+  () => {
+    void openFromQuery();
+  },
+);
 </script>
 
 <template>
   <div class="or-page logs-page">
     <PageHeader
-      title="Activity"
-      description="What this server recognized, enrolled, or rejected. Media is not stored here."
+      :title="t('activity.title')"
+      :description="t('activity.lead')"
     >
       <template #meta>
         <span v-if="rows.length" class="or-footer-count">
-          {{ rows.length }}{{ hasMore ? ` of ${total}` : "" }}
-          event{{ total === 1 ? "" : "s" }}
-          <template v-if="loadingMore"> · loading more</template>
+          {{
+            hasMore
+              ? t("activity.countOf", { shown: rows.length, total })
+              : rows.length === 1
+                ? t("activity.countOne", { n: rows.length })
+                : t("activity.countMany", { n: rows.length })
+          }}
+          <template v-if="loadingMore"> · {{ t("activity.loadingMore") }}</template>
         </span>
       </template>
       <template #action>
@@ -320,7 +354,7 @@ onMounted(load);
           <template #icon>
             <NIcon><RefreshOutline /></NIcon>
           </template>
-          Refresh
+          {{ t("common.refresh") }}
         </NButton>
       </template>
       <template #extra>
@@ -330,7 +364,7 @@ onMounted(load);
             :options="eventOptions"
             clearable
             size="small"
-            placeholder="Event"
+            :placeholder="t('activity.event')"
             style="width: 148px"
             @update:value="applyFilters"
           />
@@ -339,13 +373,13 @@ onMounted(load);
             :options="modalityOptions"
             clearable
             size="small"
-            placeholder="Media"
+            :placeholder="t('activity.media')"
             style="width: 132px"
             @update:value="applyFilters"
           />
           <NInput
             v-model:value="labelFilter"
-            placeholder="Filter by label"
+            :placeholder="t('activity.label')"
             clearable
             size="small"
             style="width: 180px"
@@ -359,15 +393,15 @@ onMounted(load);
     <ContentSkeleton v-if="loading && !rows.length" variant="table" />
     <EmptyState
       v-else-if="!loading && loadError && !rows.length"
-      title="Couldn't load activity"
+      :title="t('activity.loadFailed')"
       :description="loadError"
-      action-label="Retry"
+      :action-label="t('common.retry')"
       @action="load"
     />
     <EmptyState
       v-else-if="!loading && !rows.length"
-      title="No activity yet"
-      description="Add samples or recognize something. Events show up here."
+      :title="t('activity.empty')"
+      :description="t('activity.emptyLead')"
     >
       <template #icon>
         <NIcon :size="48" depth="3"><DocumentTextOutline /></NIcon>

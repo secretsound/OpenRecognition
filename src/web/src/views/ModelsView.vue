@@ -498,6 +498,30 @@ function downloadKeys(keys?: string[], force = false): string[] {
   return catalog.filter((row) => force || !row.on_disk).map((row) => row.key);
 }
 
+function formatDownloadBytes(done: number, total: number | null | undefined): string {
+  const mb = (n: number) => `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (total && total > 0) return `${mb(done)} of ${mb(total)}`;
+  if (done > 0) return mb(done);
+  return "";
+}
+
+async function pollDownloadProgress(index: number, total: number, key: string) {
+  try {
+    const progress = await api<{
+      active?: boolean;
+      key?: string | null;
+      bytes_done?: number;
+      bytes_total?: number | null;
+    }>("/v1/admin/models/download/progress");
+    const bytes = formatDownloadBytes(progress.bytes_done ?? 0, progress.bytes_total);
+    downloadProgress.value = bytes
+      ? `Downloading ${index} of ${total} · ${key} · ${bytes}`
+      : `Downloading ${index} of ${total} · ${key}`;
+  } catch {
+    /* Keep the last progress line if the poll fails. */
+  }
+}
+
 async function runDownload(keys?: string[], force = false) {
   const list = downloadKeys(keys, force);
   if (!list.length) return;
@@ -508,10 +532,18 @@ async function runDownload(keys?: string[], force = false) {
       const key = list[i];
       downloadingKey.value = key;
       downloadProgress.value = `Downloading ${i + 1} of ${list.length} · ${key}`;
-      const res = await api<ModelDownloadResponse>("/v1/admin/models/download", {
-        method: "POST",
-        json: { keys: [key], force },
-      });
+      const timer = window.setInterval(() => {
+        void pollDownloadProgress(i + 1, list.length, key);
+      }, 400);
+      let res: ModelDownloadResponse;
+      try {
+        res = await api<ModelDownloadResponse>("/v1/admin/models/download", {
+          method: "POST",
+          json: { keys: [key], force },
+        });
+      } finally {
+        window.clearInterval(timer);
+      }
       for (const r of res.results) {
         if (r.status === "downloaded") {
           message.success(`${r.key}: ${r.message}`);

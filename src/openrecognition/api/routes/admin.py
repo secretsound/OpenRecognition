@@ -4,7 +4,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Query, Uplo
 from fastapi.responses import Response
 
 from openrecognition.api.deps import get_state, library_limited_ids, require_scope
-from openrecognition.api.errors import bad_request
+from openrecognition.api.errors import bad_request, not_found
+from openrecognition.api.log_payload import recognition_log_out
 from openrecognition.app_state import AppState
 from openrecognition.auth.oidc import OidcError
 from openrecognition.auth.saml import fetch_idp_metadata
@@ -223,8 +224,49 @@ def list_recognition_logs(
         entity_ids=list(allowed) if allowed is not None else None,
     )
     return RecognitionLogListOut(
-        items=[RecognitionLogOut(**row) for row in items],
+        items=[recognition_log_out(state, row) for row in items],
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+def _visible_log(state: AppState, auth, log_id: str) -> dict:
+    row = state.recognition_logs.get_log(log_id)
+    if not row:
+        raise not_found("Activity event not found")
+    allowed = library_limited_ids(state, auth)
+    entity_id = row.get("entity_id")
+    if allowed is not None and entity_id and entity_id not in allowed:
+        raise not_found("Activity event not found")
+    return row
+
+
+@router.get("/logs/{log_id}", response_model=RecognitionLogOut)
+def get_recognition_log(
+    log_id: str,
+    state: AppState = Depends(get_state),
+    auth=Depends(require_scope("read")),
+):
+    return recognition_log_out(state, _visible_log(state, auth, log_id))
+
+
+@router.get("/logs/{log_id}/media")
+def get_recognition_log_media(
+    log_id: str,
+    state: AppState = Depends(get_state),
+    auth=Depends(require_scope("read")),
+):
+    row = _visible_log(state, auth, log_id)
+    media = state.recent_media.get(row.get("request_id"))
+    if not media:
+        raise not_found("This event's clip is no longer available")
+    from io import BytesIO
+
+    from fastapi.responses import StreamingResponse
+
+    return StreamingResponse(
+        BytesIO(media.data),
+        media_type=media.content_type,
+        headers={"Content-Disposition": f'inline; filename="{media.filename}"'},
     )

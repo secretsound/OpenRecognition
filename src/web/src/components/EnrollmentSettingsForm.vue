@@ -292,7 +292,7 @@ async function save() {
     <SettingsSection
       v-if="enrollment.type === 'person'"
       title="Home Assistant"
-      description="Wyoming can attach a transcript to this person. Leave blank to use the name match from Connections."
+      description="Wyoming can attach a transcript to this person. Leave blank to use the person mapping in the Home Assistant integration."
     >
       <NInput v-model:value="draft.personId" placeholder="person.luke" />
     </SettingsSection>

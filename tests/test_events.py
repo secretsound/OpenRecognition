@@ -12,6 +12,7 @@ def test_record_publishes_event(client):
         assert item["type"] == "recognition.log"
         assert item["log"]["label"] == "Ada"
         assert item["log"]["event"] == "recognition.match"
+        assert item["log"]["media_available"] is False
     finally:
         unsubscribe(q)
 

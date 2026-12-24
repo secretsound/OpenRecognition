@@ -5,10 +5,10 @@ from fastapi import APIRouter, Depends
 from openrecognition.api.deps import get_state, library_limited_ids, require_scope
 from openrecognition.api.routes.enrollments import _to_out
 from openrecognition.app_state import AppState
+from openrecognition.api.log_payload import recognition_log_out
 from openrecognition.models.schemas import (
     ConsoleOverviewOut,
     PresenceEntry,
-    RecognitionLogOut,
 )
 router = APIRouter(prefix="/v1/console", tags=["console"])
 
@@ -61,7 +61,7 @@ def console_overview(
         offset=0,
         entity_ids=list(allowed) if allowed is not None else None,
     )
-    recent = [RecognitionLogOut(**row) for row in items]
+    recent = [recognition_log_out(state, row) for row in items]
     has_recognition = state.recognition_logs.has_recognition()
 
     presence_rows = state.gallery.list_presence()

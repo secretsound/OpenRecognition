@@ -94,6 +94,7 @@ def sensor_uids(
     uids = [
         f"{entry_id}_last_match",
         f"{entry_id}_last_speaker",
+        f"{entry_id}_webhook",
     ]
     seen = set(uids)
     for row in presence:
@@ -102,6 +103,8 @@ def sensor_uids(
             seen.add(uid)
             uids.append(uid)
     for enrollment in enrollments:
+        if enrollment.get("type") not in (None, "person"):
+            continue
         uid = f"{entry_id}_voice_quality_{enrollment.get('label', '')}"
         if uid not in seen:
             seen.add(uid)

@@ -303,7 +303,7 @@ onMounted(load);
           <span class="conn-field__label">This server's address</span>
           <p class="conn-field__hint">
             Use the address Bifrost or the other machine will call. If that address is not the one shown here,
-            set Application URL under Settings.
+            <a href="/settings?section=network">set Application URL under Settings</a>.
           </p>
           <NInput v-model:value="apiUrl" placeholder="http://127.0.0.1:8080" />
         </div>
@@ -326,7 +326,7 @@ onMounted(load);
           <span class="conn-field__label">OAuth sign-in</span>
           <p class="conn-field__hint">
             In Bifrost, choose HTTP and OAuth or Per-User OAuth. Leave client ID blank so Bifrost can register itself.
-            Each person then signs in with their OpenRecognition username and password.
+            Each person then signs in with their OpenRecognition username and password, or with single sign-on if it is enabled.
             If Bifrost runs on this network, add this host to Bifrost's OAuth private network allowlist.
           </p>
           <NAlert
@@ -335,7 +335,9 @@ onMounted(load);
             title="Set Application URL for remote sign-in"
             :bordered="false"
           >
-            OAuth discovery uses the address the client called. Set Application URL in Settings when Bifrost reaches this server by a LAN name or HTTPS proxy.
+            OAuth discovery uses the address the client called.
+            <a href="/settings?section=network">Set Application URL in Settings</a>
+            when Bifrost reaches this server by a LAN name or HTTPS proxy.
           </NAlert>
         </div>
       </section>

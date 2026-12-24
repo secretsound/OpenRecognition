@@ -9,10 +9,18 @@ import voluptuous as vol
 from homeassistant.components import webhook
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    HomeAssistantError,
+)
 from homeassistant.helpers import config_validation as cv
 
-from .api_client import OpenRecognitionClient, OpenRecognitionError
+from .api_client import (
+    OpenRecognitionAuthError,
+    OpenRecognitionClient,
+    OpenRecognitionError,
+)
 from .assist import async_setup_assist
 from .const import (
     CONF_API_KEY,
@@ -80,6 +88,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     try:
         await coordinator.async_config_entry_first_refresh()
+    except ConfigEntryAuthFailed:
+        raise
+    except OpenRecognitionAuthError as exc:
+        raise ConfigEntryAuthFailed(str(exc)) from exc
     except Exception as exc:
         raise ConfigEntryNotReady(str(exc)) from exc
 
@@ -119,7 +131,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     if entry.data.get(CONF_REGISTER_WEBHOOK):
-        await _register_remote_webhook(hass, entry, client, webhook_id)
+        await _register_remote_webhook(hass, entry, client, webhook_id, coordinator)
+    else:
+        coordinator.webhook_registered = False
+        coordinator.webhook_error = None
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_start_wyoming_speaker_bridge(hass, entry.entry_id)
@@ -131,11 +146,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+def _webhook_issue_id(entry_id: str) -> str:
+    return f"webhook_register_{entry_id}"
+
+
+def _set_webhook_issue(hass: HomeAssistant, entry: ConfigEntry, error: str | None) -> None:
+    try:
+        from homeassistant.helpers import issue_registry as ir
+    except ImportError:
+        return
+    issue_id = _webhook_issue_id(entry.entry_id)
+    if error:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="webhook_register_failed",
+            translation_placeholders={"error": error},
+        )
+        return
+    ir.async_delete_issue(hass, DOMAIN, issue_id)
+
+
 async def _register_remote_webhook(
     hass: HomeAssistant,
     entry: ConfigEntry,
     client: OpenRecognitionClient,
     webhook_id: str,
+    coordinator: OpenRecognitionCoordinator,
 ) -> None:
     """Tell OpenRecognition to POST matches to our HA webhook."""
     url = webhook.async_generate_url(hass, webhook_id)
@@ -152,8 +192,14 @@ async def _register_remote_webhook(
             entry,
             data={**entry.data, CONF_WEBHOOK_SUBSCRIPTION_ID: sub["id"]},
         )
+        coordinator.webhook_registered = True
+        coordinator.webhook_error = None
+        _set_webhook_issue(hass, entry, None)
     except OpenRecognitionError as exc:
+        coordinator.webhook_registered = False
+        coordinator.webhook_error = str(exc)
         _LOGGER.warning("Could not register OpenRecognition webhook: %s", exc)
+        _set_webhook_issue(hass, entry, str(exc))
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -178,6 +224,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 pass
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    _set_webhook_issue(hass, entry, None)
     domain_data = hass.data.get(DOMAIN, {})
     domain_data.pop(entry.entry_id, None)
     async_stop_wyoming_speaker_bridge(entry.entry_id)

@@ -21,6 +21,7 @@ import { useVoiceRecorder } from "@/composables/useVoiceRecorder";
 import VoiceWaveform from "@/components/VoiceWaveform.vue";
 import { isSecureEnoughForMic } from "@/utils/secureContext";
 import { useLiveListen } from "@/composables/useLiveListen";
+import { t } from "@/i18n";
 
 const file = defineModel<File | null>({ required: true });
 const emit = defineEmits<{
@@ -47,7 +48,7 @@ const minRecordMs = 800;
 
 const micOptions = computed<SelectOption[]>(() =>
   micDevices.value.map((d) => ({
-    label: d.label || `Microphone (${d.deviceId.slice(0, 8)}…)`,
+    label: d.label || t("recognize.micFallback", { id: d.deviceId.slice(0, 8) }),
     value: d.deviceId,
   })),
 );
@@ -112,7 +113,7 @@ async function prepareMic() {
     if (currentId) selectedMicId.value = currentId;
     micReady.value = true;
   } catch (e) {
-    message.error(e instanceof Error ? e.message : "Microphone permission denied");
+    message.error(e instanceof Error ? e.message : t("recognize.micDenied"));
   }
 }
 
@@ -122,14 +123,14 @@ async function changeMicDevice(deviceId: string) {
     selectedMicId.value = deviceId;
     micReady.value = true;
   } catch (e) {
-    message.error(e instanceof Error ? e.message : "Could not open microphone");
+    message.error(e instanceof Error ? e.message : t("recognize.micOpenFailed"));
   }
 }
 
 async function toggleRecord() {
   if (isRecording.value) {
     if (recorder.durationMs.value < minRecordMs) {
-      message.warning("Speak a little longer (at least 0.8 seconds)");
+      message.warning(t("recognize.speakLonger"));
       return;
     }
     recorder.stop();
@@ -143,7 +144,7 @@ async function toggleRecord() {
     if (!micReady.value) await prepareMic();
     await recorder.start();
   } catch (e) {
-    message.error(e instanceof Error ? e.message : "Could not start recording");
+    message.error(e instanceof Error ? e.message : t("recognize.recordFailed"));
   }
 }
 
@@ -173,7 +174,7 @@ async function toggleListen() {
       emit("window", next);
     }, selectedMicId.value ?? undefined);
   } catch (e) {
-    message.error(e instanceof Error ? e.message : "Could not start live listen");
+    message.error(e instanceof Error ? e.message : t("recognize.listenFailed"));
   }
 }
 </script>
@@ -182,16 +183,16 @@ async function toggleListen() {
   <div class="audio-source">
     <div v-if="!source" class="source-choices">
       <button type="button" class="or-choice-card" @click="source = 'upload'">
-        <span class="or-choice-card__title">Upload a clip</span>
-        <span class="or-choice-card__desc">Use a voice recording you already have.</span>
+        <span class="or-choice-card__title">{{ t("recognize.uploadClip") }}</span>
+        <span class="or-choice-card__desc">{{ t("recognize.uploadClipLead") }}</span>
       </button>
       <button type="button" class="or-choice-card" @click="source = 'record'">
-        <span class="or-choice-card__title">Record with the microphone</span>
-        <span class="or-choice-card__desc">Speak a short phrase and check it now.</span>
+        <span class="or-choice-card__title">{{ t("recognize.recordMic") }}</span>
+        <span class="or-choice-card__desc">{{ t("recognize.recordMicLead") }}</span>
       </button>
       <button type="button" class="or-choice-card" @click="source = 'listen'">
-        <span class="or-choice-card__title">Listen live</span>
-        <span class="or-choice-card__desc">Keep the mic open. We’ll check every couple of seconds.</span>
+        <span class="or-choice-card__title">{{ t("recognize.listenLive") }}</span>
+        <span class="or-choice-card__desc">{{ t("recognize.listenLiveLead") }}</span>
       </button>
     </div>
 
@@ -203,7 +204,7 @@ async function toggleListen() {
         class="source-switch"
         @click="source = 'upload'"
       >
-        Upload a clip instead
+        {{ t("recognize.uploadInstead") }}
       </NButton>
       <NButton
         v-if="source !== 'record'"
@@ -212,7 +213,7 @@ async function toggleListen() {
         class="source-switch"
         @click="source = 'record'"
       >
-        Record a clip instead
+        {{ t("recognize.recordInstead") }}
       </NButton>
       <NButton
         v-if="source !== 'listen'"
@@ -221,7 +222,7 @@ async function toggleListen() {
         class="source-switch"
         @click="source = 'listen'"
       >
-        Listen live instead
+        {{ t("recognize.listenInstead") }}
       </NButton>
     </div>
 
@@ -238,13 +239,13 @@ async function toggleListen() {
         <NUploadDragger>
           <div class="dragger-inner">
             <NIcon size="36" :depth="3"><CloudUploadOutline /></NIcon>
-            <p class="dragger-title">Drag an audio file here or click to browse</p>
-            <p class="dragger-hint">WAV, MP3, FLAC, OGG, WebM — one file</p>
+            <p class="dragger-title">{{ t("recognize.dropAudio") }}</p>
+            <p class="dragger-hint">{{ t("recognize.audioFormats") }}</p>
           </div>
         </NUploadDragger>
       </NUpload>
       <NTag v-if="file" size="small" type="success" :bordered="false" class="ready-tag">
-        Ready: {{ file.name }}
+        {{ t("recognize.readyFile", { name: file.name }) }}
       </NTag>
     </div>
 
@@ -253,10 +254,10 @@ async function toggleListen() {
         v-if="!isSecureEnoughForMic()"
         type="warning"
         :bordered="false"
-        title="HTTPS required for microphone"
+        :title="t('recognize.httpsMic')"
         style="margin-bottom: 12px"
       >
-        Use <strong>https://localhost:5173</strong> in dev, or serve the UI over HTTPS.
+        {{ t("recognize.httpsHint") }}
       </NAlert>
 
       <template v-else>
@@ -270,20 +271,20 @@ async function toggleListen() {
             <template #icon>
               <NIcon><MicOutline /></NIcon>
             </template>
-            Allow microphone
+            {{ t("recognize.allowMic") }}
           </NButton>
           <NTag v-else size="small" type="success" :bordered="false">
-            Microphone ready
+            {{ t("recognize.micReady") }}
           </NTag>
         </div>
 
         <div v-if="micReady && micOptions.length > 0" class="mic-picker">
-          <label class="picker-label">Input device</label>
+          <label class="picker-label">{{ t("recognize.inputDevice") }}</label>
           <NSelect
             :value="selectedMicId"
             :options="micOptions"
             size="small"
-            placeholder="Select microphone"
+            :placeholder="t('recognize.selectMic')"
             @update:value="changeMicDevice"
           />
         </div>
@@ -306,10 +307,10 @@ async function toggleListen() {
             </template>
             {{
               isRecording
-                ? `Stop (${durationLabel})`
+                ? t("recognize.stopFor", { time: durationLabel })
                 : hasRecording
-                  ? "Record again"
-                  : "Start recording"
+                  ? t("recognize.recordAgain")
+                  : t("recognize.startRecord")
             }}
           </NButton>
           <NButton
@@ -321,15 +322,15 @@ async function toggleListen() {
             <template #icon>
               <NIcon><PlayOutline /></NIcon>
             </template>
-            Preview
+            {{ t("common.preview") }}
           </NButton>
         </div>
 
         <p v-if="hasRecording" class="record-hint record-hint--ok">
-          Recording saved — run the test when you are ready.
+          {{ t("recognize.recordSaved") }}
         </p>
         <p v-else-if="micReady" class="record-hint">
-          Speak a short phrase (about 1–3 seconds), then stop.
+          {{ t("recognize.speakShort") }}
         </p>
       </template>
     </div>
@@ -339,10 +340,10 @@ async function toggleListen() {
         v-if="!isSecureEnoughForMic()"
         type="warning"
         :bordered="false"
-        title="HTTPS required for microphone"
+        :title="t('recognize.httpsMic')"
         style="margin-bottom: 12px"
       >
-        Use <strong>https://localhost:5173</strong> in dev, or serve the UI over HTTPS.
+        {{ t("recognize.httpsHint") }}
       </NAlert>
 
       <template v-else>
@@ -356,20 +357,20 @@ async function toggleListen() {
             <template #icon>
               <NIcon><MicOutline /></NIcon>
             </template>
-            Allow microphone
+            {{ t("recognize.allowMic") }}
           </NButton>
           <NTag v-else size="small" :type="isListening ? 'warning' : 'success'" :bordered="false">
-            {{ isListening ? "Listening" : "Microphone ready" }}
+            {{ isListening ? t("recognize.listening") : t("recognize.micReady") }}
           </NTag>
         </div>
 
         <div v-if="micReady && micOptions.length > 0" class="mic-picker">
-          <label class="picker-label">Input device</label>
+          <label class="picker-label">{{ t("recognize.inputDevice") }}</label>
           <NSelect
             :value="selectedMicId"
             :options="micOptions"
             size="small"
-            placeholder="Select microphone"
+            :placeholder="t('recognize.selectMic')"
             :disabled="isListening"
             @update:value="changeMicDevice"
           />
@@ -390,15 +391,15 @@ async function toggleListen() {
                 <MicOutline v-else />
               </NIcon>
             </template>
-            {{ isListening ? "Stop listening" : "Start listening" }}
+            {{ isListening ? t("recognize.stopListen") : t("recognize.startListen") }}
           </NButton>
         </div>
 
         <p class="record-hint" :class="{ 'record-hint--ok': isListening }">
           {{
             isListening
-              ? "Speak naturally. Results update as we hear you."
-              : "We’ll send a short rolling window every couple of seconds."
+              ? t("recognize.listenNow")
+              : t("recognize.listenIdle")
           }}
         </p>
       </template>

@@ -85,11 +85,14 @@ async def async_setup_entry(
             presence_by_uid.setdefault(uid, row)
         quality_by_uid = {}
         for enrollment in coordinator.data.enrollments:
+            if enrollment.get("type") not in (None, "person"):
+                continue
             uid = f"{entry.entry_id}_voice_quality_{enrollment.get('label', '')}"
             quality_by_uid.setdefault(uid, enrollment)
 
         match_uid = f"{entry.entry_id}_last_match"
         speaker_uid = f"{entry.entry_id}_last_speaker"
+        webhook_uid = f"{entry.entry_id}_webhook"
         desired: dict[str, SensorEntity] = {}
         for uid in sensor_uids(
             entry.entry_id, coordinator.data.presence, coordinator.data.enrollments
@@ -98,6 +101,8 @@ async def async_setup_entry(
                 desired[uid] = _entity_for(uid, lambda: LastMatchSensor(coordinator, entry))
             elif uid == speaker_uid:
                 desired[uid] = _entity_for(uid, lambda: LastSpeakerSensor(coordinator, entry))
+            elif uid == webhook_uid:
+                desired[uid] = _entity_for(uid, lambda: WebhookSensor(coordinator, entry))
             elif uid in presence_by_uid:
                 row = presence_by_uid[uid]
                 desired[uid] = _entity_for(
@@ -205,8 +210,31 @@ class LastSpeakerSensor(OpenRecognitionEntity, SensorEntity):
         }
 
 
+class WebhookSensor(OpenRecognitionEntity, SensorEntity):
+    """Whether recognition webhooks reached this Home Assistant instance."""
+
+    _attr_name = "Webhook"
+    _attr_icon = "mdi:webhook"
+
+    def __init__(self, coordinator: OpenRecognitionCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator, entry.entry_id)
+        self._attr_unique_id = f"{entry.entry_id}_webhook"
+
+    @property
+    def native_value(self) -> str:
+        if self.coordinator.webhook_error:
+            return "Failed"
+        if self.coordinator.webhook_registered:
+            return "Registered"
+        return "Off"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"error": self.coordinator.webhook_error}
+
+
 class PresenceSensor(OpenRecognitionEntity, SensorEntity):
-    """Last seen time for an enrolled person."""
+    """Last seen time for an enrolled person, pet, or object."""
 
     _attr_icon = "mdi:account-clock"
     _attr_device_class = SensorDeviceClass.TIMESTAMP

@@ -312,6 +312,18 @@ async def add_samples(
     return await _wrap(client, client.post_files_samples(enrollment_id, file_paths))
 
 
+async def add_sample_from_url(
+    client: OpenRecognitionClient,
+    enrollment_id: str,
+    url: str,
+) -> str:
+    await client.ensure_ready()
+    return await _wrap(
+        client,
+        client.post_json(f"/v1/enrollments/{enrollment_id}/samples/url", {"url": url}),
+    )
+
+
 async def update_enrollment(
     client: OpenRecognitionClient,
     enrollment_id: str,

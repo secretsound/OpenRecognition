@@ -143,6 +143,11 @@ MCP_TOOLS: list[McpToolMeta] = [
         "scope": "enroll",
     },
     {
+        "name": "add_sample_from_url",
+        "description": "Add a photo sample to a profile from a web address.",
+        "scope": "enroll",
+    },
+    {
         "name": "update_enrollment",
         "description": "Change a profile name, threshold, enabled flag, or learning settings.",
         "scope": "update",

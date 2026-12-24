@@ -1,33 +1,47 @@
 /** Human labels for enrollment sample metadata and flags. */
 
-export const sampleSourceLabels: Record<string, string> = {
-  upload: "Upload",
-  voice_wizard: "Guided voice",
-  face_wizard: "Guided face",
-  photo_wizard: "Guided photo",
-  enrollment_create: "Initial enrollment",
-  match_learn: "Learned match",
-  unknown: "Unknown",
+import { t } from "@/i18n";
+
+const SOURCE_KEYS: Record<string, string> = {
+  upload: "source.upload",
+  url: "source.url",
+  voice_wizard: "source.voiceWizard",
+  face_wizard: "source.faceWizard",
+  photo_wizard: "source.photoWizard",
+  enrollment_create: "source.enrollmentCreate",
+  match_learn: "source.matchLearn",
+  unknown: "source.unknown",
 };
 
-export const sampleFlagLabels: Record<string, { label: string; type: "warning" | "error" | "default" }> = {
-  outdated_model: {
-    label: "Old embedding model",
-    type: "warning",
-  },
-  low_fit: {
-    label: "Low match to profile",
-    type: "warning",
-  },
-  poor_fit: {
-    label: "Poor match to profile",
-    type: "error",
-  },
-  unknown_source: {
-    label: "Source not recorded",
-    type: "default",
-  },
+const FLAG_KEYS: Record<string, { key: string; type: "warning" | "error" | "default" }> = {
+  outdated_model: { key: "sample.oldModel", type: "warning" },
+  low_fit: { key: "sample.lowFit", type: "warning" },
+  poor_fit: { key: "sample.poorFit", type: "error" },
+  unknown_source: { key: "sample.unknownSource", type: "default" },
 };
+
+export function sampleSourceLabel(source: string): string {
+  const key = SOURCE_KEYS[source];
+  return key ? t(key) : source;
+}
+
+export function sampleFlagMeta(flag: string): { label: string; type: "warning" | "error" | "default" } | null {
+  const meta = FLAG_KEYS[flag];
+  if (!meta) return null;
+  return { label: t(meta.key), type: meta.type };
+}
+
+export function sampleDisplayLabel(sample: {
+  source: string;
+  source_label: string;
+  original_filename?: string | null;
+}): string {
+  if (sample.source === "url") {
+    const name = sample.original_filename || sample.source_label.replace(/^Web address:\s*/i, "");
+    return t("sample.webAddress", { name });
+  }
+  return sample.source_label;
+}
 
 export function formatSampleDuration(ms: number | null | undefined): string {
   if (ms == null || ms <= 0) return "—";

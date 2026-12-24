@@ -1246,6 +1246,7 @@ def download_model(
     *,
     force: bool = False,
     client: httpx.Client | None = None,
+    on_progress=None,
 ) -> dict:
     """Download one model. Returns a result dict."""
     dest = pack_dir / spec.onnx_filename
@@ -1275,9 +1276,22 @@ def download_model(
     try:
         with client.stream("GET", spec.url) as response:
             response.raise_for_status()
+            total = None
+            raw_total = response.headers.get("content-length")
+            if raw_total:
+                try:
+                    total = int(raw_total)
+                except ValueError:
+                    total = None
+            done = 0
+            if on_progress:
+                on_progress(spec.key, done, total)
             with dest.open("wb") as f:
                 for chunk in response.iter_bytes():
                     f.write(chunk)
+                    done += len(chunk)
+                    if on_progress:
+                        on_progress(spec.key, done, total)
     finally:
         if own_client:
             client.close()
@@ -1331,6 +1345,7 @@ def download_models(
     keys: list[str] | None = None,
     force: bool = False,
     extra_specs: list[ModelDownloadSpec] | None = None,
+    on_progress=None,
 ) -> list[dict]:
     """Download models into model_dir. Default: the whole catalog."""
     extra = {spec.key: spec for spec in extra_specs or []}
@@ -1350,6 +1365,12 @@ def download_models(
     with httpx.Client(follow_redirects=True, timeout=120.0) as client:
         for spec in specs:
             results.append(
-                download_model(spec, model_dir, force=force, client=client)
+                download_model(
+                    spec,
+                    model_dir,
+                    force=force,
+                    client=client,
+                    on_progress=on_progress,
+                )
             )
     return results

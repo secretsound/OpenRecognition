@@ -973,6 +973,7 @@ class RecognitionLogOut(BaseModel):
     dry_run: bool = False
     details: dict[str, Any] | None = None
     created_at: str
+    media_available: bool = False
 
 
 class RecognitionLogListOut(BaseModel):

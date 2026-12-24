@@ -34,7 +34,7 @@ def test_admin_models_status(client, auth_headers):
 def test_admin_models_download_skip(client, auth_headers, monkeypatch):
     monkeypatch.setattr(
         "openrecognition.api.routes.models_admin.download_models",
-        lambda pack_dir, keys=None, force=False, extra_specs=None: [
+        lambda pack_dir, keys=None, force=False, extra_specs=None, on_progress=None: [
             {
                 "key": "silero_vad",
                 "status": "skipped",

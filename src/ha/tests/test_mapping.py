@@ -61,17 +61,24 @@ def test_external_id_overrides_options_map():
 def test_sensor_uids_add_and_drop_with_the_catalog():
     first = sensor_uids(
         "entry",
-        [{"label": "luke"}],
-        [{"label": "luke"}, {"label": "jane"}],
+        [{"label": "luke"}, {"label": "rex"}],
+        [
+            {"label": "luke", "type": "person"},
+            {"label": "jane", "type": "person"},
+            {"label": "rex", "type": "pet"},
+        ],
     )
-    second = sensor_uids("entry", [], [{"label": "jane"}])
+    second = sensor_uids("entry", [], [{"label": "jane", "type": "person"}])
     assert first == [
         "entry_last_match",
         "entry_last_speaker",
+        "entry_webhook",
         "entry_presence_luke",
+        "entry_presence_rex",
         "entry_voice_quality_luke",
         "entry_voice_quality_jane",
     ]
+    assert "entry_voice_quality_rex" not in first
     assert "entry_presence_luke" not in second
     assert "entry_voice_quality_jane" in second
-    assert second[:2] == ["entry_last_match", "entry_last_speaker"]
+    assert second[:3] == ["entry_last_match", "entry_last_speaker", "entry_webhook"]

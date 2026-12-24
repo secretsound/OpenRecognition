@@ -17,6 +17,7 @@ import {
   RefreshOutline,
 } from "@vicons/ionicons5";
 import CameraCapture from "@/components/CameraCapture.vue";
+import { t } from "@/i18n";
 
 const file = defineModel<File | null>({ required: true });
 const imageUrl = defineModel<string>("url", { default: "" });
@@ -48,7 +49,7 @@ async function loadImageMeta(f: File) {
   const dims = await new Promise<{ width: number; height: number }>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
-    img.onerror = () => reject(new Error("Could not read image"));
+    img.onerror = () => reject(new Error(t("recognize.readImageFailed")));
     img.src = previewUrl.value!;
   });
   imageMeta.value = {
@@ -91,7 +92,7 @@ watch(fileList, syncFileFromUpload, { deep: true });
 async function onCameraCapture(captured: File) {
   fileList.value = [];
   await setFile(captured);
-  message.success("Photo captured — run the test when ready");
+  message.success(t("recognize.photoCaptured"));
 }
 
 function clearImage() {
@@ -110,21 +111,21 @@ const hasUrl = computed(() => imageUrl.value.trim().length > 0);
   <div class="image-source">
     <div v-if="!source" class="source-choices">
       <button type="button" class="or-choice-card" @click="source = 'upload'">
-        <span class="or-choice-card__title">Upload a photo</span>
-        <span class="or-choice-card__desc">Use a picture you already have.</span>
+        <span class="or-choice-card__title">{{ t("recognize.uploadPhoto") }}</span>
+        <span class="or-choice-card__desc">{{ t("recognize.uploadPhotoLead") }}</span>
       </button>
       <button type="button" class="or-choice-card" @click="source = 'camera'">
-        <span class="or-choice-card__title">Use the camera</span>
-        <span class="or-choice-card__desc">Take a photo now and check it.</span>
+        <span class="or-choice-card__title">{{ t("recognize.useCamera") }}</span>
+        <span class="or-choice-card__desc">{{ t("recognize.useCameraLead") }}</span>
       </button>
       <button type="button" class="or-choice-card" @click="source = 'url'">
-        <span class="or-choice-card__title">Use a web address</span>
-        <span class="or-choice-card__desc">Fetch a snapshot URL, including a Frigate camera image.</span>
+        <span class="or-choice-card__title">{{ t("recognize.useUrl") }}</span>
+        <span class="or-choice-card__desc">{{ t("recognize.useUrlLead") }}</span>
       </button>
     </div>
 
     <NButton v-else text type="primary" class="source-switch" @click="source = null">
-      Choose a different source
+      {{ t("recognize.otherSource") }}
     </NButton>
 
     <div v-if="source === 'upload'" class="source-panel">
@@ -141,8 +142,8 @@ const hasUrl = computed(() => imageUrl.value.trim().length > 0);
         <NUploadDragger>
           <div class="dragger-inner">
             <NIcon size="36" :depth="3"><CloudUploadOutline /></NIcon>
-            <p class="dragger-title">Drag a photo here or click to browse</p>
-            <p class="dragger-hint">JPEG, PNG, WebP — faces, pets, and objects</p>
+            <p class="dragger-title">{{ t("recognize.dropPhoto") }}</p>
+            <p class="dragger-hint">{{ t("recognize.photoFormats") }}</p>
           </div>
         </NUploadDragger>
       </NUpload>
@@ -155,14 +156,14 @@ const hasUrl = computed(() => imageUrl.value.trim().length > 0);
         clearable
       />
       <p class="dragger-hint" style="margin-top: 8px">
-        The server fetches the image. Use an address this machine can reach.
+        {{ t("recognize.urlHint") }}
       </p>
     </div>
 
     <div v-else-if="source === 'camera'" class="source-panel source-panel--camera">
       <CameraCapture
         ref="cameraRef"
-        hint="Frame your subject, then capture. The preview below updates after capture."
+        :hint="t('recognize.cameraHint')"
         @capture="onCameraCapture"
       />
     </div>
@@ -171,13 +172,13 @@ const hasUrl = computed(() => imageUrl.value.trim().length > 0);
       <div class="preview-header">
         <NSpace align="center" :size="8">
           <NIcon size="18" color="var(--n-primary-color)"><ImageOutline /></NIcon>
-          <span class="preview-title">Ready to test</span>
+          <span class="preview-title">{{ t("recognize.readyTest") }}</span>
         </NSpace>
         <NButton quaternary size="small" @click="clearImage">
           <template #icon>
             <NIcon><RefreshOutline /></NIcon>
           </template>
-          Clear
+          {{ t("common.clear") }}
         </NButton>
       </div>
       <p class="preview-name">{{ imageUrl }}</p>
@@ -187,13 +188,13 @@ const hasUrl = computed(() => imageUrl.value.trim().length > 0);
       <div class="preview-header">
         <NSpace align="center" :size="8">
           <NIcon size="18" color="var(--n-primary-color)"><ImageOutline /></NIcon>
-          <span class="preview-title">Ready to test</span>
+          <span class="preview-title">{{ t("recognize.readyTest") }}</span>
         </NSpace>
         <NButton quaternary size="small" @click="clearImage">
           <template #icon>
             <NIcon><RefreshOutline /></NIcon>
           </template>
-          Clear
+          {{ t("common.clear") }}
         </NButton>
       </div>
       <div class="preview-layout">
@@ -203,7 +204,7 @@ const hasUrl = computed(() => imageUrl.value.trim().length > 0);
           <p v-if="imageMeta" class="preview-details">
             {{ imageMeta.width }}×{{ imageMeta.height }} · {{ imageMeta.sizeLabel }}
           </p>
-          <NTag size="small" type="success" :bordered="false">Image loaded</NTag>
+          <NTag size="small" type="success" :bordered="false">{{ t("recognize.imageLoaded") }}</NTag>
         </div>
       </div>
     </div>

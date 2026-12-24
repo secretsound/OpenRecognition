@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import {
   NAlert,
   NButton,
@@ -47,6 +47,7 @@ import { setDisplayTimeZone } from "@/utils/time";
 import { waitForServiceBack } from "@/utils/waitForService";
 
 const message = useMessage();
+const route = useRoute();
 const router = useRouter();
 const { mode, setTheme, accentId, setAccent, accentOptions, themeModeOptions } = useTheme();
 
@@ -80,7 +81,40 @@ const loadError = ref<string | null>(null);
 const saving = ref(false);
 const restarting = ref(false);
 const settings = ref<AppSettingsOut | null>(null);
-const section = ref<Section>("general");
+const sectionIds = new Set<Section>([
+  "general",
+  "network",
+  "storage",
+  "backup",
+  "logs",
+  "security",
+  "sso",
+  "recognition",
+  "advanced",
+  "system",
+]);
+
+function sectionFromQuery(): Section {
+  const raw = route.query.section;
+  return typeof raw === "string" && sectionIds.has(raw as Section) ? (raw as Section) : "general";
+}
+
+const section = ref<Section>(sectionFromQuery());
+
+function setSection(next: Section) {
+  section.value = next;
+  const query = { ...route.query };
+  if (next === "general") delete query.section;
+  else query.section = next;
+  void router.replace({ query });
+}
+
+watch(
+  () => route.query.section,
+  () => {
+    section.value = sectionFromQuery();
+  },
+);
 const draft = ref<SettingsDraft | null>(null);
 
 const languages = [
@@ -347,7 +381,7 @@ onUnmounted(() => {
             class="settings-nav__item"
             :class="{ 'is-active': section === item.id }"
             :aria-current="section === item.id ? 'page' : undefined"
-            @click="section = item.id"
+            @click="setSection(item.id)"
           >
             {{ t(item.key) }}
           </button>

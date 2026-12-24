@@ -11,7 +11,11 @@ import respx
 COMPONENT_ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "openrecognition"
 sys.path.insert(0, str(COMPONENT_ROOT))
 
-from api_client import OpenRecognitionAuthError, OpenRecognitionClient
+from api_client import (
+    OpenRecognitionAuthError,
+    OpenRecognitionClient,
+    OpenRecognitionSslError,
+)
 
 BASE = "http://127.0.0.1:8080"
 
@@ -84,6 +88,8 @@ async def test_create_webhook():
     client = OpenRecognitionClient(BASE, "secret")
     sub = await client.create_webhook("http://ha.local/api/webhook/x")
     assert sub["id"] == "wh-1"
+    sent = respx.calls.last.request
+    assert b'"filters":{}' in sent.content.replace(b" ", b"")
 
 
 @respx.mock
@@ -93,3 +99,12 @@ async def test_invalid_auth():
     client = OpenRecognitionClient(BASE, "bad")
     with pytest.raises(OpenRecognitionAuthError):
         await client.get_capabilities()
+
+
+def test_ssl_error_helper():
+    from api_client import _is_ssl_error
+
+    assert _is_ssl_error(httpx.ConnectError("SSL: CERTIFICATE_VERIFY_FAILED"))
+    assert not _is_ssl_error(httpx.ConnectError("Connection refused"))
+    assert issubclass(OpenRecognitionSslError, Exception)
+

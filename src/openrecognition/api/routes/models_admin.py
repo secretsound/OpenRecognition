@@ -119,6 +119,23 @@ def set_hardware(
     return _status_out(state)
 
 
+def _set_download_progress(state: AppState, **fields) -> None:
+    with state.download_progress_lock:
+        current = dict(state.download_progress)
+        current.update(fields)
+        state.download_progress = current
+
+
+@router.get("/download/progress")
+def download_progress(
+    state: AppState = Depends(get_state),
+    _auth=Depends(require_scope("admin")),
+):
+    """Bytes received for the model download that is running now."""
+    with state.download_progress_lock:
+        return dict(state.download_progress)
+
+
 @router.post("/download", response_model=ModelDownloadResponseOut)
 def download_models_admin(
     body: ModelDownloadRequest,
@@ -127,15 +144,35 @@ def download_models_admin(
 ):
     """Download one or more models into the models directory."""
     model_dir = state.settings.models_dir
+
+    def on_progress(key: str, done: int, total: int | None) -> None:
+        _set_download_progress(
+            state,
+            active=True,
+            key=key,
+            bytes_done=done,
+            bytes_total=total,
+        )
+
+    _set_download_progress(
+        state,
+        active=True,
+        key=(body.keys[0] if body.keys else None),
+        bytes_done=0,
+        bytes_total=None,
+    )
     try:
         results = download_models(
             model_dir,
             keys=body.keys,
             force=body.force,
             extra_specs=list_custom_specs(state.db),
+            on_progress=on_progress,
         )
     except ValueError as e:
         raise bad_request("INVALID_MODEL_KEY", str(e)) from e
+    finally:
+        _set_download_progress(state, active=False)
 
     counts = Counter()
     for result in results:

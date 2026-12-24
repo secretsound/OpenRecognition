@@ -8,6 +8,7 @@ import {
   NTag,
   NSpace,
   NIcon,
+  NInput,
   useMessage,
 } from "naive-ui";
 import type { UploadFileInfo } from "naive-ui";
@@ -21,8 +22,10 @@ import {
 } from "@vicons/ionicons5";
 import CameraCapture from "@/components/CameraCapture.vue";
 import SegmentedControl from "@/components/kit/SegmentedControl.vue";
-import type { EnrollmentType, QualityInfo } from "@/types/api";
+import { api, ApiError } from "@/api/client";
+import type { EnrollmentOut, EnrollmentType, QualityInfo } from "@/types/api";
 import { mediaConfigFor, modalitySampleCount } from "@/utils/enrollmentMedia";
+import { t } from "@/i18n";
 
 type TeachKind = "voice" | "photo" | "video";
 
@@ -34,6 +37,7 @@ const props = withDefaults(
     uploading?: boolean;
     quality?: QualityInfo | null;
     chrome?: boolean;
+    enrollmentId?: string;
   }>(),
   { chrome: true },
 );
@@ -45,11 +49,14 @@ const emit = defineEmits<{
   "open-face-wizard": [];
   "open-photo-wizard": [];
   "open-video-wizard": [];
+  "url-added": [EnrollmentOut];
 }>();
 
 const message = useMessage();
 const uploadMode = ref<"files" | "camera">("files");
 const cameraRef = ref<InstanceType<typeof CameraCapture> | null>(null);
+const sampleUrl = ref("");
+const addingUrl = ref(false);
 
 const kind = ref<TeachKind>(
   props.enrollmentType === "pet" || props.enrollmentType === "object" ? "photo" : "voice",
@@ -58,20 +65,20 @@ const kind = ref<TeachKind>(
 const kindOptions = computed(() => {
   if (props.enrollmentType === "person") {
     return [
-      { value: "voice" as const, label: "Voice", hint: "Spoken phrases" },
-      { value: "photo" as const, label: "Photo", hint: "Face photos" },
-      { value: "video" as const, label: "Video", hint: "A short clip" },
+      { value: "voice" as const, label: t("recognize.voice"), hint: t("teach.spoken") },
+      { value: "photo" as const, label: t("recognize.photo"), hint: t("teach.facePhotos") },
+      { value: "video" as const, label: t("recognize.video"), hint: t("teach.shortClip") },
     ];
   }
   if (props.enrollmentType === "sound") {
     return [
-      { value: "voice" as const, label: "Sound", hint: "Audio clips" },
-      { value: "video" as const, label: "Video", hint: "A short clip" },
+      { value: "voice" as const, label: t("recognize.sound"), hint: t("teach.audioClips") },
+      { value: "video" as const, label: t("recognize.video"), hint: t("teach.shortClip") },
     ];
   }
   return [
-    { value: "photo" as const, label: "Photo", hint: "Still photos" },
-    { value: "video" as const, label: "Video", hint: "A short clip" },
+    { value: "photo" as const, label: t("recognize.photo"), hint: t("teach.stillPhotos") },
+    { value: "video" as const, label: t("recognize.video"), hint: t("teach.shortClip") },
   ];
 });
 
@@ -96,50 +103,41 @@ const formatTags = computed(() => {
 const copy = computed(() => {
   if (kind.value === "voice" && props.enrollmentType === "sound") {
     return {
-      title: "Teach this sound",
-      body: "Record a few clear clips of the same event. Variation in timing helps more than one long file.",
-      guided: "Start guided capture",
-      upload: "Or drop audio files you already have.",
+      title: t("teach.soundTitle"),
+      body: t("teach.soundBody"),
+      guided: t("teach.soundGuided"),
+      upload: t("teach.soundUpload"),
     };
   }
   if (kind.value === "voice") {
     return {
-      title: voiceCount.value > 0 ? "Improve this voice" : "Teach this voice",
-      body:
-        voiceCount.value > 0
-          ? "New phrases plus a few ways you actually talk to a speaker — next to you, quieter, or from across the room."
-          : "Read short sentences the way you actually talk to a speaker — next to you, or calling from across the room — not just one careful take.",
-      guided: voiceCount.value > 0 ? "Record more phrases" : "Start voice training",
-      upload: "Or drop voice clips if you already recorded them.",
+      title: voiceCount.value > 0 ? t("teach.voiceImprove") : t("teach.voiceTeach"),
+      body: voiceCount.value > 0 ? t("teach.voiceImproveBody") : t("teach.voiceTeachBody"),
+      guided: voiceCount.value > 0 ? t("teach.voiceMore") : t("teach.voiceStart"),
+      upload: t("teach.voiceUpload"),
     };
   }
   if (kind.value === "photo" && props.enrollmentType === "person") {
     return {
-      title: "Teach this face",
-      body:
-        photoCount.value > 0
-          ? "Add new angles — from the side, closer, or a few steps back like a doorbell would see you."
-          : "A doorbell or room camera rarely sees a passport photo. We'll walk through the views that actually show up.",
-      guided: photoCount.value > 0 ? "Add more face photos" : "Start face training",
-      upload: "Or add photos from files or the camera.",
+      title: t("teach.faceTitle"),
+      body: photoCount.value > 0 ? t("teach.faceMoreBody") : t("teach.faceBody"),
+      guided: photoCount.value > 0 ? t("teach.faceMore") : t("teach.faceStart"),
+      upload: t("teach.faceUpload"),
     };
   }
   if (kind.value === "photo") {
     return {
-      title: props.enrollmentType === "pet" ? "Teach this pet" : "Teach this object",
-      body:
-        photoCount.value > 0
-          ? "New angles and distances help more than another copy of the same shot."
-          : mediaConfig.value.detail,
-      guided: photoCount.value > 0 ? "Add more photos" : "Start guided photos",
-      upload: "Or drop photos you already have.",
+      title: props.enrollmentType === "pet" ? t("teach.petTitle") : t("teach.objectTitle"),
+      body: photoCount.value > 0 ? t("teach.photoMoreBody") : mediaConfig.value.detail,
+      guided: photoCount.value > 0 ? t("teach.photoMore") : t("teach.photoStart"),
+      upload: t("teach.photoUpload"),
     };
   }
   return {
-    title: "Teach from video",
-    body: "Trim a short clip. The server will pull the useful frames and audio.",
-    guided: "Trim a video clip",
-    upload: "Or drop a video file to trim next.",
+    title: t("teach.videoTitle"),
+    body: t("teach.videoBody"),
+    guided: t("teach.videoGuided"),
+    upload: t("teach.videoUpload"),
   };
 });
 
@@ -160,13 +158,35 @@ function startGuided() {
   else emit("open-photo-wizard");
 }
 
+async function addFromUrl() {
+  const url = sampleUrl.value.trim();
+  if (!props.enrollmentId || !url) {
+    message.warning(t("teach.needUrl"));
+    return;
+  }
+  addingUrl.value = true;
+  try {
+    const updated = await api<EnrollmentOut>(`/v1/enrollments/${props.enrollmentId}/samples/url`, {
+      method: "POST",
+      json: { url },
+    });
+    sampleUrl.value = "";
+    message.success(t("teach.urlAdded"));
+    emit("url-added", updated);
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : t("teach.urlFailed"));
+  } finally {
+    addingUrl.value = false;
+  }
+}
+
 function onCameraCapture(file: File) {
   const id = `camera-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   fileList.value = [
     ...fileList.value,
     { id, name: file.name, status: "finished", file },
   ];
-  message.success("Photo added — capture more or upload when ready");
+  message.success(t("teach.photoQueued"));
 }
 </script>
 
@@ -174,22 +194,22 @@ function onCameraCapture(file: File) {
   <div class="teach">
     <div v-if="chrome" class="teach__head">
       <div>
-        <h2 class="or-heading">Add samples</h2>
+        <h2 class="or-heading">{{ t("teach.title") }}</h2>
         <p class="or-muted or-small" style="margin-top: 4px">
-          Pick what to teach, then record or upload. One kind at a time is easier.
+          {{ t("teach.lead") }}
         </p>
       </div>
       <div class="teach__head-actions">
         <NTag v-if="pendingCount > 0" round :bordered="false" type="info">
-          {{ pendingCount }} file{{ pendingCount === 1 ? "" : "s" }} selected
+          {{ pendingCount === 1 ? t("teach.fileSelected") : t("teach.filesSelected", { n: pendingCount }) }}
         </NTag>
-        <NButton quaternary @click="emit('done')">Done</NButton>
+        <NButton quaternary @click="emit('done')">{{ t("common.done") }}</NButton>
       </div>
     </div>
 
     <SegmentedControl
       v-model="kind"
-      aria-label="What to teach"
+      :aria-label="t('teach.what')"
       :options="kindOptions"
     />
 
@@ -201,10 +221,10 @@ function onCameraCapture(file: File) {
         </div>
         <div class="teach-pane__counts">
           <span v-if="kind === 'voice'" class="or-muted or-small">
-            {{ voiceCount }} voice sample{{ voiceCount === 1 ? "" : "s" }}
+            {{ voiceCount === 1 ? t("teach.voiceCountOne") : t("teach.voiceCount", { n: voiceCount }) }}
           </span>
           <span v-else-if="kind === 'photo'" class="or-muted or-small">
-            {{ photoCount }} photo{{ photoCount === 1 ? "" : "s" }}
+            {{ photoCount === 1 ? t("teach.photoCountOne") : t("teach.photoCount", { n: photoCount }) }}
           </span>
         </div>
       </div>
@@ -232,7 +252,7 @@ function onCameraCapture(file: File) {
           <template #icon>
             <NIcon><FolderOpenOutline /></NIcon>
           </template>
-          Browse files
+          {{ t("teach.browse") }}
         </NButton>
         <NButton
           :secondary="uploadMode === 'camera'"
@@ -243,7 +263,7 @@ function onCameraCapture(file: File) {
           <template #icon>
             <NIcon><CameraOutline /></NIcon>
           </template>
-          Use camera
+          {{ t("teach.useCamera") }}
         </NButton>
       </NButtonGroup>
 
@@ -260,7 +280,7 @@ function onCameraCapture(file: File) {
           <NUploadDragger>
             <div class="dragger-inner">
               <NIcon size="36" :depth="3"><CloudUploadOutline /></NIcon>
-              <p class="dragger-title">Drag files here or click to browse</p>
+              <p class="dragger-title">{{ t("teach.drop") }}</p>
               <NSpace :size="6" justify="center" class="dragger-tags">
                 <NTag v-for="tag in formatTags" :key="tag" size="tiny" :bordered="false">
                   {{ tag }}
@@ -276,8 +296,8 @@ function onCameraCapture(file: File) {
           ref="cameraRef"
           compact
           :max-height="220"
-          capture-label="Add photo"
-          hint="Capture a few angles, then upload them together."
+          :capture-label="t('teach.addPhoto')"
+          :hint="t('teach.captureHint')"
           facing-mode="user"
           @capture="onCameraCapture"
         />
@@ -291,12 +311,26 @@ function onCameraCapture(file: File) {
         />
       </div>
 
+      <div v-if="kind === 'photo' && enrollmentId" class="url-sample">
+        <p class="or-muted or-small">{{ t("teach.urlLead") }}</p>
+        <div class="url-sample__row">
+          <NInput
+            v-model:value="sampleUrl"
+            placeholder="https://camera.local/snap.jpg"
+            @keyup.enter="addFromUrl"
+          />
+          <NButton :loading="addingUrl" :disabled="!sampleUrl.trim()" @click="addFromUrl">
+            {{ t("teach.addPhoto") }}
+          </NButton>
+        </div>
+      </div>
+
       <div v-if="pendingCount > 0" class="upload-actions">
         <NButton quaternary size="small" :disabled="uploading" @click="clearFiles">
-          Clear
+          {{ t("common.clear") }}
         </NButton>
         <NButton type="primary" :loading="uploading" @click="emit('upload')">
-          Upload {{ pendingCount }} file{{ pendingCount === 1 ? "" : "s" }}
+          {{ pendingCount === 1 ? t("teach.uploadOne") : t("teach.uploadN", { n: pendingCount }) }}
         </NButton>
       </div>
     </section>
@@ -345,6 +379,17 @@ function onCameraCapture(file: File) {
 .camera-zone {
   width: 100%;
   margin-top: 10px;
+}
+
+.url-sample {
+  width: 100%;
+  margin-top: 16px;
+}
+
+.url-sample__row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .camera-zone {

@@ -1,6 +1,8 @@
 """Recognition endpoints."""
 
 import time
+from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, File, Query, UploadFile
@@ -126,6 +128,28 @@ def _speaker_log_details(
     return details
 
 
+def _stash_media(
+    state: AppState,
+    request_id: str | None,
+    data: bytes,
+    *,
+    modality: str,
+    filename: str,
+    content_type: str,
+    source_url: str | None = None,
+) -> None:
+    if not request_id:
+        return
+    state.recent_media.put(
+        request_id,
+        data,
+        modality=modality,
+        filename=filename,
+        content_type=content_type,
+        source_url=source_url,
+    )
+
+
 def _log_recognition(
     state: AppState,
     event: str,
@@ -199,6 +223,14 @@ async def recognize_audio(
     sound_events = _include_sound_events(state, include_sound_events)
     start = time.perf_counter()
     data = await file.read()
+    _stash_media(
+        state,
+        request_id,
+        data,
+        modality="audio",
+        filename=file.filename or "clip.wav",
+        content_type=file.content_type or "audio/wav",
+    )
     gate = state.gate.run(data)
     entities: list[EntityResult] = []
     diagnostics: RecognizeDiagnostics | None = None
@@ -363,7 +395,19 @@ async def _recognize_image_bytes(
     auth: dict | None = None,
     *,
     include_candidates: bool = False,
+    source_url: str | None = None,
+    filename: str = "photo.jpg",
+    content_type: str = "image/jpeg",
 ) -> RecognizeResponse:
+    _stash_media(
+        state,
+        request_id,
+        data,
+        modality="image",
+        filename=filename,
+        content_type=content_type,
+        source_url=source_url,
+    )
     start = time.perf_counter()
     from openrecognition.inference.alternates import face_alternates, visual_alternates
 
@@ -410,9 +454,10 @@ async def _recognize_image_bytes(
             dry_run=dry_run,
         ),
     )
+    image_details = {"source_url": source_url} if source_url else None
     if entities:
         event = "recognition.unknown" if entities[0].label == "unknown" else "recognition.match"
-        _log_recognition(state, event, resp, dry_run=dry_run, auth=auth)
+        _log_recognition(state, event, resp, dry_run=dry_run, auth=auth, details=image_details)
         await _dispatch(state, event, resp, dry_run, auth, extras={"mode": "image"})
     else:
         _log_recognition(
@@ -423,6 +468,7 @@ async def _recognize_image_bytes(
             auth=auth,
             modality="image",
             summary="No face/pet/object matched the gallery",
+            details=image_details,
         )
         await _dispatch(
             state, "recognition.no_match", resp, dry_run, auth, extras={"mode": "image"}
@@ -455,6 +501,8 @@ async def recognize_image(
         request_id,
         auth,
         include_candidates=include_candidates,
+        filename=file.filename or "photo.jpg",
+        content_type=file.content_type or "image/jpeg",
     )
 
 
@@ -482,6 +530,7 @@ async def recognize_image_url(
         raise bad_request("FETCH_FAILED", "Could not fetch the image URL") from exc
     camera_id = body.context.camera_id if body.context else None
     zone = body.context.zone if body.context else None
+    filename = Path(urlparse(body.url).path).name or "snapshot.jpg"
     return await _recognize_image_bytes(
         state,
         data,
@@ -493,6 +542,9 @@ async def recognize_image_url(
         request_id,
         auth,
         include_candidates=include_candidates,
+        source_url=body.url,
+        filename=filename,
+        content_type="image/jpeg",
     )
 
 
@@ -515,6 +567,14 @@ async def recognize_video(
     return_unknown = _return_unknown(state, return_unknown)
     start = time.perf_counter()
     data = await file.read()
+    _stash_media(
+        state,
+        request_id,
+        data,
+        modality="video",
+        filename=file.filename or "clip.mp4",
+        content_type=file.content_type or "video/mp4",
+    )
     try:
         entities, gate_value, reason, scores, notes = recognize_video_bytes(
             state,

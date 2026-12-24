@@ -3,8 +3,9 @@ import type {
   RecognitionLogOut,
   RecognitionLogSpeakerCandidate,
 } from "@/types/api";
-import { formatLogEvent, formatLogMedia } from "@/utils/logEvent";
+import { formatLogEvent, formatLogMedia, translateLogSummary, translateReason } from "@/utils/logEvent";
 import { formatClock, formatPrecise } from "@/utils/time";
+import { t } from "@/i18n";
 
 /** Nearby Wyoming voice commands are one conversation in the activity list. */
 const BURST_MS = 60_000;
@@ -99,22 +100,24 @@ export function groupBlurb(logs: RecognitionLogOut[]): string {
 export function activityBlurb(log: RecognitionLogOut): string {
   const spoken = spokenText(log.details?.transcript);
   if (spoken) return spoken;
+  const translated = translateLogSummary(log);
+  if (translated) return translated;
   const fromSummary = blurbFromSummary(log.summary);
   if (fromSummary) return fromSummary;
   return friendlyReason(log.reason) || "—";
 }
 
 export function storyTitle(logs: RecognitionLogOut[]): string {
-  if (logs.length > 1) return `${logs.length} voice commands`;
+  if (logs.length > 1) return t("story.commands", { n: logs.length });
   const log = logs[0];
-  if (!log) return "Event details";
-  if (log.event === "wyoming.empty") return "Nothing heard";
-  if (log.event === "wyoming.blocked") return "Voice command blocked";
-  if (log.event === "recognition.gate_reject") return "Didn't sound like speech";
-  if (log.event === "recognition.no_match") return "Nothing found";
-  if (log.event === "recognition.unknown") return "Nobody matched";
+  if (!log) return t("activity.detailsTitle");
+  if (log.event === "wyoming.empty") return t("activity.nothingHeard");
+  if (log.event === "wyoming.blocked") return t("story.blocked");
+  if (log.event === "recognition.gate_reject") return t("story.notSpeech");
+  if (log.event === "recognition.no_match") return t("story.nothingFound");
+  if (log.event === "recognition.unknown") return t("verdict.nobody");
   if (isKnownLabel(log.label) && wasMatched(log)) return log.label!.trim();
-  if (log.event.startsWith("wyoming.") && spokenText(log.details?.transcript)) return "Someone spoke";
+  if (log.event.startsWith("wyoming.") && spokenText(log.details?.transcript)) return t("story.someoneSpoke");
   if (log.event.startsWith("enrollment.")) return formatLogEvent(log.event);
   return formatLogEvent(log.event);
 }
@@ -150,52 +153,52 @@ export function processEvents(log: RecognitionLogOut): ProcessEvent[] {
   const scores = log.details?.gate_scores;
   if (scores || log.gate) {
     const lines: string[] = [];
-    if (log.gate) lines.push(log.gate === "accept" ? "Passed" : "Rejected");
-    if (scores?.speech != null) lines.push(`Speech ${percentLabel(scores.speech)}`);
-    if (scores?.music != null) lines.push(`Music ${percentLabel(scores.music)}`);
-    if (scores?.noise != null) lines.push(`Noise ${percentLabel(scores.noise)}`);
-    events.push({ key: `${log.id}-speech`, title: "Speech check", lines });
+    if (log.gate) lines.push(log.gate === "accept" ? t("activity.passed") : t("activity.speechRejected"));
+    if (scores?.speech != null) lines.push(t("story.speechPct", { n: percentLabel(scores.speech) }));
+    if (scores?.music != null) lines.push(t("story.musicPct", { n: percentLabel(scores.music) }));
+    if (scores?.noise != null) lines.push(t("story.noisePct", { n: percentLabel(scores.noise) }));
+    events.push({ key: `${log.id}-speech`, title: t("story.speechCheck"), lines });
   }
   const candidates = [...(log.details?.speaker_candidates ?? [])].sort((a, b) => b.confidence - a.confidence);
   const bar = defaultBar(log);
   if (candidates.length) {
     events.push({
       key: `${log.id}-speaker`,
-      title: "Speaker match",
+      title: t("story.speakerMatch"),
       lines: candidates.map((row) => personAmount(row, bar)),
     });
   } else if (log.details?.speaker_match_attempted || (log.confidence != null && !log.event.startsWith("enrollment."))) {
     events.push({
       key: `${log.id}-speaker`,
-      title: "Speaker match",
-      lines: [log.confidence != null ? percentLabel(log.confidence) : "No candidates"],
+      title: t("story.speakerMatch"),
+      lines: [log.confidence != null ? percentLabel(log.confidence) : t("story.noCandidates")],
     });
   }
   const quote = spokenText(log.details?.transcript) || spokenText(quotedSummary(log.summary));
-  if (quote) events.push({ key: `${log.id}-said`, title: "Transcript", lines: [quote] });
+  if (quote) events.push({ key: `${log.id}-said`, title: t("story.transcript"), lines: [quote] });
   const timing = log.details?.timing_ms;
   if (timing) {
     const lines: string[] = [];
-    if (timing.identify != null) lines.push(`Matching ${timing.identify} ms`);
-    if (log.details?.upstream_skipped) lines.push("Speech-to-text skipped");
-    else if (timing.upstream != null && timing.upstream > 0) lines.push(`Speech-to-text ${timing.upstream} ms`);
-    if (timing.total != null) lines.push(`${timing.total} ms in all`);
-    if (lines.length) events.push({ key: `${log.id}-timing`, title: "Timing", lines });
+    if (timing.identify != null) lines.push(t("story.matchingMs", { n: timing.identify }));
+    if (log.details?.upstream_skipped) lines.push(t("story.sttSkipped"));
+    else if (timing.upstream != null && timing.upstream > 0) lines.push(t("story.sttMs", { n: timing.upstream }));
+    if (timing.total != null) lines.push(t("story.msAll", { n: timing.total }));
+    if (lines.length) events.push({ key: `${log.id}-timing`, title: t("story.timing"), lines });
   }
   return events;
 }
 
 export function technicalRows(log: RecognitionLogOut): TechRow[] {
-  const rows: TechRow[] = [{ label: "Event", value: formatLogEvent(log.event) }];
+  const rows: TechRow[] = [{ label: t("activity.event"), value: formatLogEvent(log.event) }];
   const why = friendlyReason(log.reason);
-  if (why) rows.push({ label: "Reason", value: why });
-  else if (log.reason) rows.push({ label: "Reason", value: log.reason });
-  if (log.camera_id) rows.push({ label: "Camera", value: log.camera_id });
-  if (log.zone) rows.push({ label: "Zone", value: log.zone });
-  rows.push({ label: "Sandbox", value: log.dry_run ? "Yes — webhooks skipped" : "No" });
-  if (log.entity_id) rows.push({ label: "Enrollment", value: log.entity_id });
-  if (log.request_id) rows.push({ label: "Request", value: log.request_id });
-  rows.push({ label: "Log", value: log.id });
+  if (why) rows.push({ label: t("story.reason"), value: why });
+  else if (log.reason) rows.push({ label: t("story.reason"), value: translateReason(log.reason) || log.reason });
+  if (log.camera_id) rows.push({ label: t("story.camera"), value: log.camera_id });
+  if (log.zone) rows.push({ label: t("story.zone"), value: log.zone });
+  rows.push({ label: t("story.sandbox"), value: log.dry_run ? t("story.sandboxYes") : t("common.no") });
+  if (log.entity_id) rows.push({ label: t("story.enrollment"), value: log.entity_id });
+  if (log.request_id) rows.push({ label: t("story.request"), value: log.request_id });
+  rows.push({ label: t("story.log"), value: log.id });
   return rows;
 }
 
@@ -212,10 +215,10 @@ export function enrollmentTarget(logs: RecognitionLogOut[]): string | null {
 
 export function groupEvent(logs: RecognitionLogOut[]): { label: string; event: string } {
   const newest = newestLog(logs);
-  if (!newest) return { label: "Event", event: "" };
+  if (!newest) return { label: t("activity.event"), event: "" };
   const same = logs.every((log) => log.event === newest.event);
   if (same) return { label: formatLogEvent(newest.event), event: newest.event };
-  return { label: "Voice", event: newest.event };
+  return { label: t("story.voice"), event: newest.event };
 }
 
 function sameBurst(newer: RecognitionLogOut, older: RecognitionLogOut): boolean {
@@ -268,7 +271,7 @@ function gateStep(log: RecognitionLogOut): StoryStep | null {
   return {
     key: "gate",
     type: rejected ? "warning" : "success",
-    title: rejected ? "Didn't sound like speech" : "Sounded like speech",
+    title: rejected ? t("story.notSpeech") : t("story.speech"),
     lines,
   };
 }
@@ -291,8 +294,8 @@ function speakerStep(log: RecognitionLogOut): StoryStep | null {
     return {
       key: "speaker",
       type: "default",
-      title: "Nobody was matched",
-      lines: ["Speaker matching was skipped."],
+      title: t("story.nobodyMatched"),
+      lines: [t("story.matchSkipped")],
     };
   }
 
@@ -306,7 +309,7 @@ function speakerStep(log: RecognitionLogOut): StoryStep | null {
     return {
       key: "speaker",
       type: anyone ? "success" : "warning",
-      title: anyone ? "Speakers" : "Nobody matched",
+      title: anyone ? t("story.speakers") : t("verdict.nobody"),
       lines: [],
       people,
     };
@@ -316,7 +319,7 @@ function speakerStep(log: RecognitionLogOut): StoryStep | null {
     return {
       key: "speaker",
       type: "warning",
-      title: "Closest score",
+      title: t("story.closestScore"),
       lines: [percentLabel(log.confidence)],
     };
   }
@@ -332,7 +335,7 @@ function speakerStep(log: RecognitionLogOut): StoryStep | null {
   return {
     key: "speaker",
     type: "warning",
-    title: "Nobody matched",
+    title: t("verdict.nobody"),
     lines,
   };
 }
@@ -343,7 +346,7 @@ function transcriptStep(log: RecognitionLogOut): StoryStep | null {
   return {
     key: "said",
     type: "info",
-    title: "They said",
+    title: t("story.theySaid"),
     lines: [quote],
     quote: true,
   };
@@ -355,18 +358,18 @@ function stoppedStep(log: RecognitionLogOut): StoryStep | null {
   }
   if (log.event === "wyoming.transcript" && !log.details?.upstream_skipped) return null;
   const reason = log.details?.block_reason;
-  let line = "The voice command was held back.";
+  let line = t("story.heldBack");
   if (reason && /speaker not matched/i.test(reason)) {
-    line = "Speech-to-text was skipped because nobody matched.";
+    line = t("story.sttNoMatch");
   } else if (reason && /audio gate/i.test(reason)) {
-    line = "Speech-to-text was skipped because this did not sound like speech.";
+    line = t("story.sttNotSpeech");
   } else if (log.details?.upstream_skipped) {
-    line = "Speech-to-text was skipped.";
+    line = t("story.sttSkipped");
   }
   return {
     key: "stopped",
     type: "warning",
-    title: "Stopped",
+    title: t("story.stopped"),
     lines: [line],
   };
 }
@@ -375,14 +378,14 @@ function timingStep(log: RecognitionLogOut): StoryStep | null {
   const timing = log.details?.timing_ms;
   if (!timing) return null;
   const parts: string[] = [];
-  if (timing.identify != null) parts.push(`Matching ${timing.identify} ms`);
-  if (log.details?.upstream_skipped) parts.push("Speech-to-text skipped");
-  else if (timing.upstream != null && timing.upstream > 0) parts.push(`Speech-to-text ${timing.upstream} ms`);
+  if (timing.identify != null) parts.push(t("story.matchingMs", { n: timing.identify }));
+  if (log.details?.upstream_skipped) parts.push(t("story.sttSkipped"));
+  else if (timing.upstream != null && timing.upstream > 0) parts.push(t("story.sttMs", { n: timing.upstream }));
   if (!parts.length && timing.total == null) return null;
   return {
     key: "timing",
     type: "default",
-    title: timing.total != null ? `${timing.total} ms in all` : "Timing",
+    title: timing.total != null ? t("story.msAll", { n: timing.total }) : t("story.timing"),
     lines: parts.length ? [parts.join(" · ")] : [],
   };
 }
@@ -390,9 +393,9 @@ function timingStep(log: RecognitionLogOut): StoryStep | null {
 function scoreMix(scores: RecognitionLogGateScores | null | undefined): string {
   if (!scores) return "";
   const parts: string[] = [];
-  if (scores.speech != null) parts.push(`Speech ${percentLabel(scores.speech)}`);
-  if (scores.music != null) parts.push(`Music ${percentLabel(scores.music)}`);
-  if (scores.noise != null) parts.push(`Noise ${percentLabel(scores.noise)}`);
+  if (scores.speech != null) parts.push(t("story.speechPct", { n: percentLabel(scores.speech) }));
+  if (scores.music != null) parts.push(t("story.musicPct", { n: percentLabel(scores.music) }));
+  if (scores.noise != null) parts.push(t("story.noisePct", { n: percentLabel(scores.noise) }));
   return parts.join(" · ");
 }
 
@@ -421,8 +424,12 @@ function storyPerson(row: RecognitionLogSpeakerCandidate, fallback: number | nul
 
 function personAmount(row: RecognitionLogSpeakerCandidate, fallback: number | null): string {
   const person = storyPerson(row, fallback);
-  const bar = person.bar ? `, bar ${person.bar}` : "";
-  return `${person.label} — ${person.passed ? "Passed" : "Below"}, ${person.score}${bar}`;
+  const bar = person.bar ? t("story.barPart", { n: person.bar }) : "";
+  return t(person.passed ? "story.passedScore" : "story.belowScore", {
+    name: person.label,
+    score: person.score,
+    bar,
+  });
 }
 
 function wasMatched(log: RecognitionLogOut): boolean {
@@ -442,19 +449,19 @@ function isKnownLabel(label: string | null | undefined): boolean {
 function emptyGalleryLine(log: RecognitionLogOut): string {
   const reason = log.reason;
   if (reason === "empty_gallery" || log.details?.gallery_count === 0) {
-    return "No enrollments have voice samples yet.";
+    return t("story.emptyGallery");
   }
   if (log.details?.comparable_speaker_count === 0) {
-    return "Enrollments exist, but none have a voice sample that can be compared.";
+    return t("story.noComparable");
   }
   return "";
 }
 
 function friendlyReason(reason: string | null | undefined): string {
   if (!reason) return "";
-  if (reason === "unknown_or_low_confidence") return "Below the match bar";
-  if (reason === "background_noise") return "This sounded like background noise.";
-  if (reason === "empty_gallery") return "No enrollments have voice samples yet.";
+  if (reason === "unknown_or_low_confidence") return t("story.belowBar");
+  if (reason === "background_noise") return t("story.noise");
+  if (reason === "empty_gallery") return t("story.emptyGallery");
   if (reason.includes("_")) return "";
   return reason;
 }
@@ -481,8 +488,8 @@ function actorLabel(log: RecognitionLogOut): string {
     return "Wyoming";
   }
   if (log.actor_name) return log.actor_name;
-  if (log.actor_type === "api_key") return "API key";
-  if (log.actor_type === "user") return "User";
+  if (log.actor_type === "api_key") return t("story.apiKey");
+  if (log.actor_type === "user") return t("story.user");
   return "";
 }
 

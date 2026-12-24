@@ -16,6 +16,7 @@ from .api_client import (
     OpenRecognitionClient,
     OpenRecognitionConnectionError,
     OpenRecognitionError,
+    OpenRecognitionSslError,
 )
 from .const import (
     CONF_API_KEY,
@@ -47,6 +48,26 @@ STEP_USER_SCHEMA = vol.Schema(
         vol.Optional(CONF_REGISTER_WEBHOOK, default=True): bool,
     }
 )
+
+
+def _connection_error_key(exc: Exception) -> str:
+    if isinstance(exc, OpenRecognitionAuthError):
+        return "invalid_auth"
+    if isinstance(exc, OpenRecognitionSslError):
+        return "invalid_ssl"
+    if isinstance(exc, OpenRecognitionConnectionError):
+        return "cannot_connect"
+    return "unknown"
+
+
+async def _probe(url: str, api_key: str, verify_ssl: bool) -> dict[str, Any]:
+    client = OpenRecognitionClient(
+        url,
+        api_key,
+        verify_ssl=verify_ssl,
+        timeout=DEFAULT_TIMEOUT,
+    )
+    return await client.get_capabilities()
 
 
 def _options_schema(entry: config_entries.ConfigEntry, fields: list[tuple[str, str]]) -> vol.Schema:
@@ -90,20 +111,14 @@ class OpenRecognitionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             self._async_abort_entries_match({CONF_URL: user_input[CONF_URL]})
-            client = OpenRecognitionClient(
-                user_input[CONF_URL],
-                user_input[CONF_API_KEY],
-                verify_ssl=user_input.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
-                timeout=DEFAULT_TIMEOUT,
-            )
             try:
-                caps = await client.get_capabilities()
-            except OpenRecognitionAuthError:
-                errors["base"] = "invalid_auth"
-            except OpenRecognitionConnectionError:
-                errors["base"] = "cannot_connect"
-            except OpenRecognitionError:
-                errors["base"] = "unknown"
+                caps = await _probe(
+                    user_input[CONF_URL],
+                    user_input[CONF_API_KEY],
+                    user_input.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+                )
+            except OpenRecognitionError as exc:
+                errors["base"] = _connection_error_key(exc)
             else:
                 if "speaker" not in str(caps.get("recognition_types", [])).lower():
                     _LOGGER.warning("OpenRecognition capabilities may not include speaker ID")
@@ -132,6 +147,81 @@ class OpenRecognitionConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    def _entry_from_context(self) -> config_entries.ConfigEntry:
+        entry_id = self.context.get("entry_id")
+        entry = self.hass.config_entries.async_get_entry(entry_id) if entry_id else None
+        if entry is None:
+            raise RuntimeError("OpenRecognition config entry is missing")
+        return entry
+
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> FlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        errors: dict[str, str] = {}
+        entry = self._entry_from_context()
+        if user_input is not None:
+            try:
+                await _probe(
+                    entry.data[CONF_URL],
+                    user_input[CONF_API_KEY],
+                    entry.data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+                )
+            except OpenRecognitionError as exc:
+                errors["base"] = _connection_error_key(exc)
+            else:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data={**entry.data, CONF_API_KEY: user_input[CONF_API_KEY]},
+                )
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_API_KEY): str}),
+            errors=errors,
+            description_placeholders={"url": entry.data.get(CONF_URL, "")},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        errors: dict[str, str] = {}
+        entry = self._entry_from_context()
+        if user_input is not None:
+            try:
+                await _probe(
+                    user_input[CONF_URL],
+                    user_input[CONF_API_KEY],
+                    user_input.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+                )
+            except OpenRecognitionError as exc:
+                errors["base"] = _connection_error_key(exc)
+            else:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data={
+                        **entry.data,
+                        CONF_URL: user_input[CONF_URL].rstrip("/"),
+                        CONF_API_KEY: user_input[CONF_API_KEY],
+                        CONF_VERIFY_SSL: user_input.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+                        CONF_REGISTER_WEBHOOK: user_input.get(CONF_REGISTER_WEBHOOK, True),
+                    },
+                )
+        suggested = {
+            CONF_URL: entry.data.get(CONF_URL, ""),
+            CONF_API_KEY: entry.data.get(CONF_API_KEY, ""),
+            CONF_VERIFY_SSL: entry.data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+            CONF_REGISTER_WEBHOOK: entry.data.get(CONF_REGISTER_WEBHOOK, True),
+        }
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_USER_SCHEMA, user_input or suggested
+            ),
+            errors=errors,
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(
@@ -155,12 +245,8 @@ class OpenRecognitionOptionsFlow(config_entries.OptionsFlow):
         )
         try:
             enrollments = await client.list_enrollments(etype="person")
-        except OpenRecognitionAuthError:
-            errors["base"] = "invalid_auth"
-        except OpenRecognitionConnectionError:
-            errors["base"] = "cannot_connect"
-        except OpenRecognitionError:
-            errors["base"] = "unknown"
+        except OpenRecognitionError as exc:
+            errors["base"] = _connection_error_key(exc)
 
         fields = mapping_fields(enrollments)
         if user_input is not None and not errors:

@@ -18,6 +18,7 @@ import { verdictFromLog } from "@/utils/verdict";
 import { canAdmin, canWrite } from "@/utils/roles";
 import { useAuth } from "@/composables/useAuth";
 import { useEventStream } from "@/composables/useEventStream";
+import { t } from "@/i18n";
 
 const router = useRouter();
 const { role } = useAuth();
@@ -57,7 +58,7 @@ const setup = computed(() => {
   if (canAdmin(role.value)) {
     steps.push({
       id: "models",
-      title: "Download models for this machine",
+      title: t("overview.step.models"),
       done: hasModels,
       to: "/models",
     });
@@ -65,14 +66,14 @@ const setup = computed(() => {
   if (canWrite(role.value)) {
     steps.push({
       id: "profile",
-      title: "Add your first profile",
+      title: t("overview.step.profile"),
       done: hasProfile,
       to: "/enrollments/new",
     });
   }
   steps.push({
     id: "recognize",
-    title: "Recognize something",
+    title: t("overview.step.recognize"),
     done: hasTest,
     to: "/test",
   });
@@ -81,17 +82,17 @@ const setup = computed(() => {
 
 const setupLead = computed(() => {
   const n = setup.value.length;
-  if (n === 1) return "One step. Recognize something to see how matching works.";
-  if (n === 2) return "Two steps. Each one unlocks the next thing this server is good at.";
-  return "Three steps. Each one unlocks the next thing this server is good at.";
+  if (n === 1) return t("overview.lead.one");
+  if (n === 2) return t("overview.lead.two");
+  return t("overview.lead.three");
 });
 
 const haLabel = computed(() => {
-  if (wyomingListenError.value || webhookErrorCount.value) return "Needs a look";
-  if (wyomingOn.value && webhookCount.value) return "On";
-  if (wyomingOn.value) return wyomingAvailable.value ? "Wyoming on" : "Wyoming starting";
-  if (webhookCount.value) return "Webhook set";
-  return "Off";
+  if (wyomingListenError.value || webhookErrorCount.value) return t("overview.ha.needsLook");
+  if (wyomingOn.value && webhookCount.value) return t("overview.ha.on");
+  if (wyomingOn.value) return wyomingAvailable.value ? t("overview.ha.wyomingOn") : t("overview.ha.wyomingStarting");
+  if (webhookCount.value) return t("overview.ha.webhook");
+  return t("overview.ha.off");
 });
 
 const haTarget = computed(() => {
@@ -152,7 +153,7 @@ async function load() {
   try {
     applyOverview(await api<ConsoleOverviewOut>("/v1/console/overview"));
   } catch (e) {
-    loadError.value = loadFailureMessage(e, "Couldn't load the home page");
+    loadError.value = loadFailureMessage(e, t("overview.loadHomeFailed"));
   } finally {
     loading.value = false;
   }
@@ -189,15 +190,15 @@ onMounted(load);
 <template>
   <div class="or-page">
     <PageHeader
-      title="Overview"
-      description="How this server is doing, and what needs a look."
+      :title="t('overview.title')"
+      :description="t('overview.lead')"
     >
       <template v-if="canWrite(role)" #action>
         <NButton type="primary" @click="router.push('/enrollments/new')">
           <template #icon>
             <NIcon><AddOutline /></NIcon>
           </template>
-          Add
+          {{ t("common.add") }}
         </NButton>
       </template>
     </PageHeader>
@@ -205,16 +206,16 @@ onMounted(load);
     <ContentSkeleton v-if="loading" variant="detail" />
     <EmptyState
       v-else-if="loadError"
-      title="Couldn't load overview"
+      :title="t('overview.loadFailed')"
       :description="loadError"
-      action-label="Retry"
+      :action-label="t('common.retry')"
       @action="load"
     />
     <template v-else>
       <section v-if="setupOpen" class="or-surface or-surface--md">
         <div class="setup-head">
           <div>
-            <h2 class="or-heading">Get started</h2>
+            <h2 class="or-heading">{{ t("overview.getStarted") }}</h2>
             <p class="or-muted or-small" style="margin-top: 6px">
               {{ setupLead }}
             </p>
@@ -223,7 +224,7 @@ onMounted(load);
             quaternary
             circle
             size="small"
-            aria-label="Dismiss Get started"
+            :aria-label="t('overview.dismiss')"
             @click="dismissSetup"
           >
             <template #icon>
@@ -252,45 +253,41 @@ onMounted(load);
           :class="{ 'is-static': !canAdmin(role) }"
           @click="canAdmin(role) && router.push('/models')"
         >
-          <span class="or-caps">Models</span>
-          <strong>{{ modelsReady || Object.keys(models).length ? "Ready" : "Not downloaded" }}</strong>
+          <span class="or-caps">{{ t("overview.models") }}</span>
+          <strong>{{ modelsReady || Object.keys(models).length ? t("overview.modelsReady") : t("overview.modelsMissing") }}</strong>
         </button>
         <button type="button" class="status-tile" @click="router.push(haTarget)">
-          <span class="or-caps">Home Assistant</span>
+          <span class="or-caps">{{ t("overview.ha") }}</span>
           <strong>{{ haLabel }}</strong>
         </button>
         <button type="button" class="status-tile" @click="router.push('/enrollments')">
-          <span class="or-caps">Library</span>
-          <strong>{{ readyCount }} ready</strong>
-          <span v-if="attention.length" class="or-muted or-small">{{ attention.length }} need a look</span>
+          <span class="or-caps">{{ t("overview.library") }}</span>
+          <strong>{{ t("overview.ready", { n: readyCount }) }}</strong>
+          <span v-if="attention.length" class="or-muted or-small">{{ t("overview.needLook", { n: attention.length }) }}</span>
         </button>
         <button
           type="button"
           class="status-tile"
           @click="router.push(lastSeen ? `/enrollments/${lastSeen.enrollment_id}` : '/logs')"
         >
-          <span class="or-caps">Last seen</span>
+          <span class="or-caps">{{ t("overview.lastSeen") }}</span>
           <strong v-if="lastSeen">{{ lastSeen.label }}</strong>
-          <strong v-else>Nobody yet</strong>
+          <strong v-else>{{ t("overview.nobody") }}</strong>
           <TimeAgo v-if="lastSeen" :value="lastSeen.last_seen_at" />
         </button>
       </div>
 
       <section v-if="enrollments.length === 0">
         <EmptyState
-          title="Nothing enrolled yet"
-          :description="
-            canWrite(role)
-              ? 'Add a person, pet, object, or sound. You can recognize them after the first samples are in.'
-              : 'An operator or admin can add people, pets, objects, and sounds here.'
-          "
-          :action-label="canWrite(role) ? 'Add' : undefined"
+          :title="t('overview.emptyTitle')"
+          :description="canWrite(role) ? t('overview.emptyWrite') : t('overview.emptyRead')"
+          :action-label="canWrite(role) ? t('common.add') : undefined"
           @action="router.push('/enrollments/new')"
         />
       </section>
 
       <section v-else-if="attention.length" class="or-stack">
-        <h2 class="or-heading">Needs attention</h2>
+        <h2 class="or-heading">{{ t("overview.attention") }}</h2>
         <button
           v-for="row in attention"
           :key="row.id"
@@ -305,24 +302,28 @@ onMounted(load);
           <span class="or-list-card__meta">
             <TypeTag :type="row.type" />
             <StatusPill :enrollment="row" />
-            <span>{{ row.sample_count }} samples</span>
+            <span>{{ row.sample_count === 1 ? t("overview.sampleOne") : t("overview.samples", { n: row.sample_count }) }}</span>
           </span>
         </button>
       </section>
 
       <section v-if="activity.length" class="or-stack">
         <div class="section-head">
-          <h2 class="or-heading">Recent activity</h2>
-          <NButton text type="primary" @click="router.push('/logs')">View all</NButton>
+          <h2 class="or-heading">{{ t("overview.recent") }}</h2>
+          <NButton text type="primary" @click="router.push('/logs')">{{ t("overview.viewAll") }}</NButton>
         </div>
         <ul class="activity">
           <li v-for="row in activity" :key="row.id">
-            <button type="button" class="activity__row" @click="router.push('/logs')">
-              <ProfileMark :label="row.label || 'Event'" size="sm" />
+            <button
+              type="button"
+              class="activity__row"
+              @click="router.push({ path: '/logs', query: { id: row.id } })"
+            >
+              <ProfileMark :label="row.label || t('overview.event')" size="sm" />
               <span class="activity__copy">
                 <span>{{ activitySentence(row) }}</span>
                 <span class="activity__meta">
-                  <Chip v-if="row.dry_run">Practice</Chip>
+                  <Chip v-if="row.dry_run">{{ t("common.practice") }}</Chip>
                   <TimeAgo :value="row.created_at" />
                 </span>
               </span>

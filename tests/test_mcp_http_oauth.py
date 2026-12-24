@@ -122,12 +122,17 @@ def test_oauth_login_issues_token_for_mcp_and_rest(client, admin_key):
     login_url = authorize.headers["location"]
     ticket = parse_qs(urlparse(login_url).query)["ticket"][0]
 
+    consent = client.get(f"/oauth/login?ticket={ticket}")
+    assert consent.status_code == 200
+    assert "asking for" in consent.text
+
     denied = client.post(
         "/oauth/login",
         data={"ticket": ticket, "username": "admin", "password": "wrong", "approve": "1"},
     )
     assert denied.status_code == 200
     assert "did not match" in denied.text
+    assert "asking for" in denied.text
 
     approved = client.post(
         "/oauth/login",

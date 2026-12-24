@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile  # noqa: F401
+from fastapi.responses import FileResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 from starlette.datastructures import Headers
@@ -515,6 +516,25 @@ def list_samples(
     if not state.gallery.get_enrollment(enrollment_id):
         raise not_found("Enrollment not found")
     return state.gallery.list_samples(enrollment_id)
+
+
+@router.get("/{enrollment_id}/samples/{sample_id}/media")
+def get_sample_media(
+    enrollment_id: str,
+    sample_id: str,
+    state: AppState = Depends(get_state),
+    auth=Depends(require_scope("read")),
+):
+    require_enrollment_view(state, auth, enrollment_id)
+    found = state.gallery.sample_media(enrollment_id, sample_id)
+    if not found:
+        raise not_found("Sample file is not stored")
+    path, content_type, filename = found
+    return FileResponse(
+        path,
+        media_type=content_type or "application/octet-stream",
+        filename=filename or path.name,
+    )
 
 
 @router.delete("/{enrollment_id}/samples/{sample_id}", status_code=204)

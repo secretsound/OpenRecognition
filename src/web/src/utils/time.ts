@@ -1,4 +1,4 @@
-const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+let rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 let timeZone = "UTC";
 let locales: string | undefined;
@@ -11,6 +11,7 @@ export function setDisplayTimeZone(zone: string) {
 
 export function setDisplayLocale(code: string) {
   locales = code.trim() || undefined;
+  rtf = new Intl.RelativeTimeFormat(locales, { numeric: "auto" });
 }
 
 function stamp(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOptions {
@@ -28,7 +29,7 @@ export function formatRelative(value: string | number | Date, now = Date.now()):
   if (!d) return "—";
   const diff = (d.getTime() - now) / 1000;
   const abs = Math.abs(diff);
-  if (abs < 45) return "just now";
+  if (abs < 45) return rtf.format(0, "second");
   if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
   if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
   if (abs < 86400 * 7) return rtf.format(Math.round(diff / 86400), "day");

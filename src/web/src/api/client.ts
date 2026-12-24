@@ -74,3 +74,15 @@ export async function api<T>(
 export function apiForm<T>(path: string, form: FormData, method = "POST"): Promise<T> {
   return api<T>(path, { method, body: form });
 }
+
+export async function apiBlob(path: string): Promise<Blob> {
+  const res = await fetch(path, { credentials: "include" });
+  if (!res.ok) {
+    const error = await parseError(res);
+    if (error.status === 401 && !path.startsWith("/v1/auth/login")) {
+      onUnauthorized?.();
+    }
+    throw error;
+  }
+  return res.blob();
+}

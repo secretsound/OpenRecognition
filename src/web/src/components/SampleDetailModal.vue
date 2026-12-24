@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import {
   NModal,
   NDescriptions,
@@ -10,15 +10,18 @@ import {
   NPopconfirm,
   NDivider,
 } from "naive-ui";
+import { apiBlob } from "@/api/client";
 import type { SampleOut } from "@/types/api";
 import {
   formatFitPct,
   formatSampleDuration,
   formatSampleSize,
-  sampleFlagLabels,
-  sampleSourceLabels,
+  sampleDisplayLabel,
+  sampleFlagMeta,
+  sampleSourceLabel,
 } from "@/utils/sampleLabels";
 import { formatAbsolute } from "@/utils/time";
+import { t } from "@/i18n";
 
 const show = defineModel<boolean>("show", { required: true });
 
@@ -35,11 +38,39 @@ const emit = defineEmits<{
   delete: [];
 }>();
 
-const title = computed(() => props.sample?.source_label ?? "Sample details");
+const title = computed(() =>
+  props.sample ? sampleDisplayLabel(props.sample) : t("sample.details"),
+);
+const previewUrl = ref<string | null>(null);
+const previewError = ref<string | null>(null);
+
+function clearPreview() {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value);
+  previewUrl.value = null;
+  previewError.value = null;
+}
+
+watch(
+  () => [show.value, props.sample?.id, props.sample?.media_stored] as const,
+  async ([open, sampleId, stored]) => {
+    clearPreview();
+    if (!open || !sampleId || !stored || !props.sample) return;
+    try {
+      const blob = await apiBlob(
+        `/v1/enrollments/${props.sample.enrollment_id}/samples/${sampleId}/media`,
+      );
+      previewUrl.value = URL.createObjectURL(blob);
+    } catch {
+      previewError.value = t("sample.loadFailed");
+    }
+  },
+);
+
+onUnmounted(clearPreview);
 
 function modalityLabel(mod: string): string {
-  if (mod === "audio") return "Voice";
-  if (mod === "image") return "Face";
+  if (mod === "audio") return t("recognize.voice");
+  if (mod === "image") return t("sample.face");
   return mod;
 }
 </script>
@@ -53,9 +84,20 @@ function modalityLabel(mod: string): string {
     :mask-closable="true"
   >
     <template v-if="sample">
+      <div v-if="previewUrl" class="sample-preview">
+        <img
+          v-if="sample.modality === 'image'"
+          :src="previewUrl"
+          :alt="sample.source_label"
+        />
+        <audio v-else-if="sample.modality === 'audio'" :src="previewUrl" controls />
+        <video v-else :src="previewUrl" controls />
+      </div>
+      <p v-else-if="previewError" class="muted">{{ previewError }}</p>
+
       <NSpace align="center" :size="8" class="sample-detail-tags">
         <NTag size="small" :bordered="false" type="info">
-          {{ sampleSourceLabels[sample.source] ?? sample.source }}
+          {{ sampleSourceLabel(sample.source) }}
         </NTag>
         <NTag size="small" :bordered="false">{{ modalityLabel(sample.modality) }}</NTag>
         <NTag
@@ -64,14 +106,14 @@ function modalityLabel(mod: string): string {
           :bordered="false"
           :type="sample.centroid_similarity < 0.5 ? 'warning' : 'success'"
         >
-          Fit {{ formatFitPct(sample.centroid_similarity) }}
+          {{ t("sample.fit", { n: formatFitPct(sample.centroid_similarity) }) }}
         </NTag>
       </NSpace>
 
       <section v-if="sample.phrase_text" class="phrase-block">
-        <h3 class="section-label">Phrase</h3>
+        <h3 class="section-label">{{ t("sample.phrase") }}</h3>
         <p v-if="sample.phrase_index != null" class="phrase-index">
-          Phrase {{ sample.phrase_index + 1 }}
+          {{ t("sample.phraseN", { n: sample.phrase_index + 1 }) }}
         </p>
         <p class="phrase-text">{{ sample.phrase_text }}</p>
       </section>
@@ -79,26 +121,26 @@ function modalityLabel(mod: string): string {
       <NDivider v-if="sample.phrase_text" style="margin: 14px 0" />
 
       <NDescriptions :column="1" label-placement="left" size="small" class="sample-desc">
-        <NDescriptionsItem label="Source label">
-          {{ sample.source_label }}
+        <NDescriptionsItem :label="t('sample.sourceLabel')">
+          {{ sampleDisplayLabel(sample) }}
         </NDescriptionsItem>
-        <NDescriptionsItem v-if="sample.original_filename" label="Filename">
+        <NDescriptionsItem v-if="sample.original_filename" :label="t('sample.filename')">
           <code class="mono">{{ sample.original_filename }}</code>
         </NDescriptionsItem>
-        <NDescriptionsItem v-if="sample.content_type" label="Content type">
+        <NDescriptionsItem v-if="sample.content_type" :label="t('sample.contentType')">
           {{ sample.content_type }}
         </NDescriptionsItem>
-        <NDescriptionsItem label="Duration">
+        <NDescriptionsItem :label="t('sample.duration')">
           {{
             sample.modality === "audio"
               ? formatSampleDuration(sample.duration_ms)
               : "—"
           }}
         </NDescriptionsItem>
-        <NDescriptionsItem label="Size">
+        <NDescriptionsItem :label="t('sample.size')">
           {{ formatSampleSize(sample.size_bytes) }}
         </NDescriptionsItem>
-        <NDescriptionsItem label="Model">
+        <NDescriptionsItem :label="t('sample.model')">
           <NTag
             size="tiny"
             :bordered="false"
@@ -107,14 +149,14 @@ function modalityLabel(mod: string): string {
             {{ sample.model_version }}
           </NTag>
         </NDescriptionsItem>
-        <NDescriptionsItem label="File kept">
+        <NDescriptionsItem :label="t('sample.fileKept')">
           {{
             sample.media_stored
-              ? "Yes"
-              : "No. Only the voice or face pattern is stored."
+              ? t("common.yes")
+              : t("sample.fileKeptNo")
           }}
         </NDescriptionsItem>
-        <NDescriptionsItem label="Flags">
+        <NDescriptionsItem :label="t('sample.flags')">
           <NSpace v-if="sample.flags.length" size="small">
             <NTag
               v-for="f in sample.flags"
@@ -122,17 +164,17 @@ function modalityLabel(mod: string): string {
               size="tiny"
               round
               :bordered="false"
-              :type="sampleFlagLabels[f]?.type ?? 'default'"
+              :type="sampleFlagMeta(f)?.type ?? 'default'"
             >
-              {{ sampleFlagLabels[f]?.label ?? f }}
+              {{ sampleFlagMeta(f)?.label ?? f }}
             </NTag>
           </NSpace>
-          <span v-else class="muted">None</span>
+          <span v-else class="muted">{{ t("sample.none") }}</span>
         </NDescriptionsItem>
-        <NDescriptionsItem label="Added">
+        <NDescriptionsItem :label="t('sample.added')">
           {{ formatAbsolute(sample.created_at) }}
         </NDescriptionsItem>
-        <NDescriptionsItem label="Sample ID">
+        <NDescriptionsItem :label="t('sample.id')">
           <code class="mono">{{ sample.id }}</code>
         </NDescriptionsItem>
       </NDescriptions>
@@ -140,12 +182,12 @@ function modalityLabel(mod: string): string {
 
     <template #footer>
       <NSpace justify="end">
-        <NButton @click="show = false">Close</NButton>
+        <NButton @click="show = false">{{ t("common.close") }}</NButton>
         <NPopconfirm v-if="sample && canDelete" @positive-click="emit('delete')">
           <template #trigger>
-            <NButton type="error" :loading="deleting">Delete sample</NButton>
+            <NButton type="error" :loading="deleting">{{ t("sample.delete") }}</NButton>
           </template>
-          Remove this sample permanently?
+          {{ t("sample.deleteConfirm") }}
         </NPopconfirm>
       </NSpace>
     </template>
@@ -153,6 +195,24 @@ function modalityLabel(mod: string): string {
 </template>
 
 <style scoped>
+.sample-preview {
+  margin-bottom: 14px;
+}
+
+.sample-preview img,
+.sample-preview video {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--n-action-color);
+}
+
+.sample-preview audio {
+  width: 100%;
+}
+
 .sample-detail-tags {
   margin-bottom: 12px;
 }

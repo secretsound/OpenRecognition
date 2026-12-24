@@ -34,6 +34,7 @@ import {
 } from "@/utils/videoClip";
 import { verdictFromRecognize } from "@/utils/verdict";
 import { pct } from "@/utils/confidence";
+import { t } from "@/i18n";
 
 const route = useRoute();
 const router = useRouter();
@@ -75,17 +76,17 @@ const enrollmentIdFromQuery = computed(() => {
   return typeof q === "string" ? q : null;
 });
 
-const audioModeOptions: SelectOption[] = [
-  { label: "Full — check that it is speech, then name the speaker", value: "full" },
-  { label: "Identify — name the speaker without the speech check", value: "identify" },
-  { label: "Speech check only — do not name anyone", value: "gate" },
-];
+const audioModeOptions = computed<SelectOption[]>(() => [
+  { label: t("recognize.mode.full"), value: "full" },
+  { label: t("recognize.mode.identify"), value: "identify" },
+  { label: t("recognize.mode.gate"), value: "gate" },
+]);
 
-const modalityOptions = [
-  { value: "audio" as const, label: "Voice", hint: "A spoken clip" },
-  { value: "image" as const, label: "Photo", hint: "A still photo" },
-  { value: "video" as const, label: "Video", hint: "A short clip" },
-];
+const modalityOptions = computed(() => [
+  { value: "audio" as const, label: t("recognize.voice"), hint: t("recognize.hint.voice") },
+  { value: "image" as const, label: t("recognize.photo"), hint: t("recognize.hint.photo") },
+  { value: "video" as const, label: t("recognize.video"), hint: t("recognize.hint.video") },
+]);
 
 watch(modality, (next) => {
   audioTestFile.value = null;
@@ -123,13 +124,16 @@ const requestMinConfidence = computed(() =>
 
 const thresholdHint = computed(() => {
   if (customMinConfidence.value) {
-    return "This run uses the slider below instead of the usual match settings.";
+    return t("recognize.threshold.custom");
   }
   const serverPct = Math.round(serverDefaultConfidence.value * 100);
   if (enrollmentThreshold.value != null) {
-    return `This run uses this name's ${Math.round(enrollmentThreshold.value * 100)}% bar when it is higher than the ${serverPct}% server default.`;
+    return t("recognize.threshold.enrollment", {
+      own: Math.round(enrollmentThreshold.value * 100),
+      server: serverPct,
+    });
   }
-  return `This run uses each name's match setting, or the server default (${serverPct}%).`;
+  return t("recognize.threshold.default", { n: serverPct });
 });
 
 const verdict = computed(() =>
@@ -181,10 +185,10 @@ async function runTest(opts?: { silent?: boolean }) {
     if (!opts?.silent) {
       message.warning(
         modality.value === "audio"
-          ? "Upload, record, or listen to test"
+          ? t("recognize.needAudio")
           : modality.value === "image"
-            ? "Upload, capture, or paste an image address to test"
-            : "Extract a video clip to test",
+            ? t("recognize.needPhoto")
+            : t("recognize.needVideo"),
       );
     }
     return;
@@ -217,10 +221,10 @@ async function runTest(opts?: { silent?: boolean }) {
       modality.value === "video" && clipSec > DEFAULT_VIDEO_LIMITS.recognize_sync_max_sec;
 
     if (useJob && file) {
-      jobStatus.value = "Working on a longer clip…";
+      jobStatus.value = t("recognize.working");
       lastCurl.value = buildCurl("/v1/jobs", file, params);
       const job = await createVideoJob(file, params);
-      jobStatus.value = "Still working…";
+      jobStatus.value = t("recognize.stillWorking");
       result.value = await pollJob(job.id);
     } else if (imageUrl && !file) {
       lastCurl.value = `curl -sS -X POST '/v1/recognize/image/url' -H 'Content-Type: application/json' -d '${JSON.stringify({ url: imageUrl })}'`;
@@ -235,7 +239,7 @@ async function runTest(opts?: { silent?: boolean }) {
     }
   } catch (e) {
     if (!opts?.silent) {
-      message.error(e instanceof ApiError ? e.message : "Recognition failed");
+      message.error(e instanceof ApiError ? e.message : t("recognize.failed"));
     }
   } finally {
     running.value = false;
@@ -276,15 +280,15 @@ async function saveAsSample() {
         : videoTestFile.value;
   const imageUrl = modality.value === "image" ? imageTestUrl.value.trim() : "";
   if (!id || (!file && !imageUrl)) {
-    message.warning("Open Recognize from a profile to save a sample, or match someone first.");
+    message.warning(t("recognize.saveNeedProfile"));
     return;
   }
   savingSample.value = true;
   try {
     await attachSample(id, file, imageUrl);
-    message.success("Saved as a sample");
+    message.success(t("recognize.saved"));
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Could not save the sample");
+    message.error(e instanceof ApiError ? e.message : t("recognize.saveFailed"));
   } finally {
     savingSample.value = false;
   }
@@ -310,7 +314,7 @@ function openCreateProfile() {
 async function createProfileFromResult() {
   const label = createLabel.value.trim();
   if (!label) {
-    message.warning("A name is required");
+    message.warning(t("recognize.nameRequired"));
     return;
   }
   creatingProfile.value = true;
@@ -331,17 +335,17 @@ async function createProfileFromResult() {
       } catch (e) {
         message.warning(
           e instanceof ApiError
-            ? `${created.label} was created, but the photo could not be saved: ${e.message}`
-            : `${created.label} was created. Add a sample next.`,
+            ? t("recognize.createdPhotoFailed", { name: created.label, error: e.message })
+            : t("recognize.createdAddSample", { name: created.label }),
         );
       }
     }
     showCreateProfile.value = false;
-    if (attached) message.success(`${created.label} is ready`);
-    else if (!imageUrl) message.success(`${created.label} was created. Add a sample next.`);
+    if (attached) message.success(t("recognize.createdReady", { name: created.label }));
+    else if (!imageUrl) message.success(t("recognize.createdAddSample", { name: created.label }));
     void router.push(`/enrollments/${created.id}`);
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Could not create this profile");
+    message.error(e instanceof ApiError ? e.message : t("recognize.createFailed"));
   } finally {
     creatingProfile.value = false;
   }
@@ -351,9 +355,9 @@ async function copyCurl() {
   if (!lastCurl.value) return;
   try {
     await navigator.clipboard.writeText(lastCurl.value);
-    message.success("Copied curl");
+    message.success(t("recognize.copied"));
   } catch {
-    message.error("Could not copy");
+    message.error(t("recognize.copyFailed"));
   }
 }
 
@@ -374,23 +378,23 @@ onMounted(() => {
 <template>
   <div class="or-page">
     <PageHeader
-      title="Recognize"
+      :title="t('recognize.title')"
       :description="
         expectedLabel
-          ? `Checking whether this is ${expectedLabel}.`
-          : 'Check a voice, photo, or video against the library.'
+          ? t('recognize.checking', { name: expectedLabel })
+          : t('recognize.lead')
       "
     >
       <template #action>
         <NButton type="primary" :loading="running" :disabled="!hasTestInput || listening" @click="() => runTest()">
-          {{ listening ? "Listening" : "Run" }}
+          {{ listening ? t("recognize.listening") : t("recognize.run") }}
         </NButton>
       </template>
     </PageHeader>
 
     <div class="recognize-grid">
       <section class="recognize-input or-stack">
-        <SegmentedControl v-model="modality" aria-label="What to match" :options="modalityOptions" />
+        <SegmentedControl v-model="modality" :aria-label="t('recognize.title')" :options="modalityOptions" />
 
         <AudioTestSource
           v-if="modality === 'audio'"
@@ -403,42 +407,42 @@ onMounted(() => {
 
         <div class="run-row">
           <NButton type="primary" :loading="running" :disabled="!hasTestInput || listening" @click="() => runTest()">
-            {{ listening ? "Listening" : "Run" }}
+            {{ listening ? t("recognize.listening") : t("recognize.run") }}
           </NButton>
           <NButton quaternary @click="showOptions = !showOptions">
-            {{ showOptions ? "Hide options" : "Options" }}
+            {{ showOptions ? t("recognize.hideOptions") : t("recognize.options") }}
           </NButton>
         </div>
 
         <div v-if="showOptions" class="or-surface or-surface--sm">
           <NForm label-placement="top">
-            <NFormItem v-if="modality === 'audio'" label="Audio mode">
+            <NFormItem v-if="modality === 'audio'" :label="t('recognize.audioMode')">
               <NSelect v-model:value="audioMode" :options="audioModeOptions" />
             </NFormItem>
-            <NFormItem label="Custom minimum confidence">
+            <NFormItem :label="t('recognize.customMin')">
               <NSwitch v-model:value="customMinConfidence" />
             </NFormItem>
             <p class="or-muted or-small">{{ thresholdHint }}</p>
             <NFormItem
               v-if="customMinConfidence"
-              :label="`Minimum confidence (${Math.round(minConfidence * 100)}%)`"
+              :label="t('recognize.minConfidence', { n: Math.round(minConfidence * 100) })"
             >
               <NSlider v-model:value="minConfidence" :min="0.3" :max="0.99" :step="0.01" />
             </NFormItem>
-            <NFormItem label="Practice run">
+            <NFormItem :label="t('recognize.practice')">
               <NSwitch v-model:value="dryRun" />
             </NFormItem>
-            <p class="or-muted or-small">A practice run does not notify Connections.</p>
+            <p class="or-muted or-small">{{ t("recognize.practiceHint") }}</p>
           </NForm>
         </div>
       </section>
 
       <section class="recognize-result">
         <div v-if="!result" class="result-placeholder or-surface or-surface--md">
-          <p class="or-caps">Result</p>
+          <p class="or-caps">{{ t("recognize.result") }}</p>
           <p v-if="jobStatus" class="or-muted">{{ jobStatus }}</p>
-          <p v-else-if="listening" class="or-muted">Listening. A verdict will land here when we hear speech.</p>
-          <p v-else class="or-muted">Run a clip or photo. The verdict lands here.</p>
+          <p v-else-if="listening" class="or-muted">{{ t("recognize.listeningWait") }}</p>
+          <p v-else class="or-muted">{{ t("recognize.placeholder") }}</p>
         </div>
         <div v-else class="or-stack">
           <article class="verdict or-surface or-surface--md" :class="`verdict--${verdict?.kind}`">
@@ -450,7 +454,7 @@ onMounted(() => {
                 size="lg"
               />
               <div>
-                <p class="or-caps">{{ verdict?.kind === "match" ? "This matches" : "Verdict" }}</p>
+                <p class="or-caps">{{ verdict?.kind === "match" ? t("recognize.matchThis") : t("recognize.verdict") }}</p>
                 <h2 class="or-heading">{{ verdict?.sentence }}</h2>
               </div>
             </div>
@@ -467,7 +471,7 @@ onMounted(() => {
                 type="primary"
                 @click="router.push(`/enrollments/${verdict.entityId}`)"
               >
-                Open profile
+                {{ t("recognize.openProfile") }}
               </NButton>
               <NButton
                 v-if="verdict?.kind === 'match'"
@@ -475,7 +479,7 @@ onMounted(() => {
                 :loading="savingSample"
                 @click="saveAsSample"
               >
-                Save this as a sample
+                {{ t("recognize.saveSample") }}
               </NButton>
               <NButton
                 v-if="canCreateFromResult"
@@ -483,20 +487,20 @@ onMounted(() => {
                 type="primary"
                 @click="openCreateProfile"
               >
-                Create a profile from this
+                {{ t("recognize.createProfile") }}
               </NButton>
-              <NButton v-if="lastCurl" text @click="copyCurl">Copy as curl</NButton>
+              <NButton v-if="lastCurl" text @click="copyCurl">{{ t("recognize.copyCurl") }}</NButton>
             </div>
           </article>
 
           <div v-if="candidates.length" class="or-surface or-surface--sm">
-            <p class="or-caps" style="margin-bottom: 10px">Candidates</p>
+            <p class="or-caps" style="margin-bottom: 10px">{{ t("recognize.candidates") }}</p>
             <ul class="cand-list">
               <li v-for="row in candidates" :key="row.entity_id">
                 <ProfileMark :label="row.label" :type="row.type" size="sm" />
                 <span class="cand-list__name">{{ row.label }}</span>
                 <Chip :tone="row.accepted ? 'success' : 'default'">
-                  {{ row.accepted ? "Would match" : "Below" }}
+                  {{ row.accepted ? t("recognize.wouldMatch") : t("recognize.below") }}
                 </Chip>
                 <ConfidenceMeter
                   :value="row.confidence"
@@ -508,26 +512,26 @@ onMounted(() => {
           </div>
 
           <button type="button" class="details-toggle" @click="showDetails = !showDetails">
-            {{ showDetails ? "Hide details" : "Details" }}
+            {{ showDetails ? t("recognize.hideDetails") : t("recognize.details") }}
           </button>
           <div v-if="showDetails" class="or-surface or-surface--sm or-stack">
             <p v-if="result.gate" class="or-small">
-              Speech check: <strong>{{ result.gate }}</strong>
+              {{ t("recognize.speechCheck") }}: <strong>{{ result.gate }}</strong>
               <span v-if="result.reason"> — {{ result.reason }}</span>
             </p>
             <p v-if="result.diagnostics?.pipelines.length" class="or-small or-muted">
-              Pipelines: {{ result.diagnostics.pipelines.join(", ") }}
+              {{ t("recognize.pipelines") }}: {{ result.diagnostics.pipelines.join(", ") }}
             </p>
             <p class="or-small or-muted">
               {{ result.meta.latency_ms.toFixed(0) }} ms
-              <span v-if="result.meta.dry_run"> · practice</span>
+              <span v-if="result.meta.dry_run"> · {{ t("recognize.practiceShort") }}</span>
               <span v-if="result.meta.request_id"> · {{ result.meta.request_id }}</span>
             </p>
             <ul v-if="result.diagnostics?.notes.length" class="or-muted or-small">
               <li v-for="(note, i) in result.diagnostics.notes" :key="i">{{ note }}</li>
             </ul>
             <p v-if="result.entities.length" class="or-small or-muted">
-              API returned
+              {{ t("recognize.apiReturned") }}
               {{ result.entities.map((e) => `${e.label} ${pct(e.confidence)}`).join(" · ") }}
             </p>
           </div>
@@ -542,39 +546,39 @@ onMounted(() => {
     >
       {{
         verdict.kind === "match" && verdict.label?.toLowerCase() === expectedLabel.toLowerCase()
-          ? `This matches ${expectedLabel}.`
-          : `This does not match ${expectedLabel}. Try another clip, or add a sample and run it again.`
+          ? t("recognize.matchesName", { name: expectedLabel })
+          : t("recognize.notMatchName", { name: expectedLabel })
       }}
     </NAlert>
 
     <NModal
       v-model:show="showCreateProfile"
       preset="card"
-      title="Create a profile from this"
+      :title="t('recognize.createTitle')"
       class="or-modal"
       :mask-closable="!creatingProfile"
     >
       <NForm label-placement="top">
-        <NFormItem label="Name">
+        <NFormItem :label="t('common.name')">
           <NInput v-model:value="createLabel" placeholder="Ada" />
         </NFormItem>
-        <NFormItem label="Type">
+        <NFormItem :label="t('recognize.type')">
           <NSelect
             v-model:value="createType"
             :options="[
-              { label: 'Person', value: 'person' },
-              { label: 'Pet', value: 'pet' },
-              { label: 'Object', value: 'object' },
-              { label: 'Sound', value: 'sound' },
+              { label: t('recognize.person'), value: 'person' },
+              { label: t('recognize.pet'), value: 'pet' },
+              { label: t('recognize.object'), value: 'object' },
+              { label: t('recognize.sound'), value: 'sound' },
             ]"
           />
         </NFormItem>
       </NForm>
       <template #footer>
         <div class="or-modal-footer">
-          <NButton @click="showCreateProfile = false">Cancel</NButton>
+          <NButton @click="showCreateProfile = false">{{ t("common.cancel") }}</NButton>
           <NButton type="primary" :loading="creatingProfile" @click="createProfileFromResult">
-            Create
+            {{ t("common.create") }}
           </NButton>
         </div>
       </template>

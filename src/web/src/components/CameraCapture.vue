@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { NButton, NIcon, NAlert, NTag, useMessage } from "naive-ui";
 import { CameraOutline } from "@vicons/ionicons5";
 import { isSecureEnoughForMic } from "@/utils/secureContext";
+import { t } from "@/i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -17,9 +18,9 @@ const props = withDefaults(
     guide?: "face" | "none";
   }>(),
   {
-    hint: "Frame your subject, then capture.",
-    captureLabel: "Capture photo",
-    allowLabel: "Allow camera",
+    hint: "",
+    captureLabel: "",
+    allowLabel: "",
     facingMode: "user",
     maxHeight: 280,
     compact: false,
@@ -33,6 +34,9 @@ const emit = defineEmits<{
 }>();
 
 const message = useMessage();
+const hint = computed(() => props.hint || t("camera.hint"));
+const captureLabel = computed(() => props.captureLabel || t("camera.capture"));
+const allowLabel = computed(() => props.allowLabel || t("camera.allow"));
 const videoRef = ref<HTMLVideoElement | null>(null);
 const cameraReady = ref(false);
 const cameraActive = ref(false);
@@ -47,7 +51,7 @@ function clearPending() {
 }
 
 function stopCamera() {
-  mediaStream?.getTracks().forEach((t) => t.stop());
+  mediaStream?.getTracks().forEach((track) => track.stop());
   mediaStream = null;
   cameraActive.value = false;
   cameraReady.value = false;
@@ -58,7 +62,7 @@ function stopCamera() {
 async function startCamera() {
   stopCamera();
   if (!navigator.mediaDevices?.getUserMedia) {
-    message.error("Camera is not supported in this browser.");
+    message.error(t("camera.unsupported"));
     return;
   }
   try {
@@ -78,7 +82,7 @@ async function startCamera() {
       await videoRef.value.play();
     }
   } catch (e) {
-    message.error(e instanceof Error ? e.message : "Camera permission denied");
+    message.error(e instanceof Error ? e.message : t("camera.denied"));
     stopCamera();
   }
 }
@@ -89,7 +93,7 @@ async function capturePhoto() {
   const w = video.videoWidth;
   const h = video.videoHeight;
   if (!w || !h) {
-    message.warning("Camera is still starting — try again in a moment");
+    message.warning(t("camera.starting"));
     return;
   }
   const canvas = document.createElement("canvas");
@@ -102,7 +106,7 @@ async function capturePhoto() {
     canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92),
   );
   if (!blob) {
-    message.error("Could not capture photo");
+    message.error(t("camera.captureFailed"));
     return;
   }
   clearPending();
@@ -155,9 +159,9 @@ defineExpose({ stopCamera, discardPending });
       v-if="!isSecureEnoughForMic()"
       type="warning"
       :bordered="false"
-      title="HTTPS required for camera"
+      :title="t('camera.https')"
     >
-      Use <strong>https://localhost:5173</strong> in dev, or serve the UI over HTTPS.
+      {{ t("recognize.httpsHint") }}
     </NAlert>
 
     <template v-else>
@@ -173,9 +177,9 @@ defineExpose({ stopCamera, discardPending });
           </template>
           {{ allowLabel }}
         </NButton>
-        <NTag v-else size="small" type="success" :bordered="false">Camera ready</NTag>
+        <NTag v-else size="small" type="success" :bordered="false">{{ t("camera.ready") }}</NTag>
         <NButton v-if="cameraActive" quaternary :size="compact ? 'small' : 'medium'" @click="stopCamera">
-          Stop camera
+          {{ t("camera.stop") }}
         </NButton>
       </div>
 
@@ -204,13 +208,13 @@ defineExpose({ stopCamera, discardPending });
         class="camera-viewport"
         :style="{ maxHeight: `${maxHeight}px` }"
       >
-        <img :src="previewUrl" alt="Captured photo" class="camera-still" :style="{ maxHeight: `${maxHeight}px` }" />
+        <img :src="previewUrl" :alt="t('camera.capturedAlt')" class="camera-still" :style="{ maxHeight: `${maxHeight}px` }" />
       </div>
 
       <div v-if="previewUrl" class="camera-actions">
-        <NButton :size="compact ? 'medium' : 'large'" @click="retake">Retake</NButton>
+        <NButton :size="compact ? 'medium' : 'large'" @click="retake">{{ t("camera.retake") }}</NButton>
         <NButton type="primary" :size="compact ? 'medium' : 'large'" @click="usePhoto">
-          Use this photo
+          {{ t("camera.use") }}
         </NButton>
       </div>
       <div v-else-if="cameraReady" class="camera-actions">

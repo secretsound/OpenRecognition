@@ -1,5 +1,6 @@
 """Shared application state."""
 
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -29,6 +30,7 @@ from openrecognition.boot_settings import (
     site_snapshot,
 )
 from openrecognition.logging_config import apply_runtime_logging
+from openrecognition.recent_media import RecentMediaCache
 from openrecognition.runtime_settings import RuntimeSettingsStore
 
 
@@ -66,6 +68,9 @@ class AppState:
     )
     _runtime_store: RuntimeSettingsStore | None = field(default=None, repr=False)
     login_limiter: LoginRateLimiter = field(default_factory=LoginRateLimiter)
+    recent_media: RecentMediaCache = field(default_factory=RecentMediaCache)
+    download_progress: dict[str, Any] = field(default_factory=lambda: {"active": False})
+    download_progress_lock: threading.Lock = field(default_factory=threading.Lock)
 
     def runtime_snapshot(self) -> dict[str, Any]:
         s = self.settings
@@ -355,6 +360,7 @@ class AppState:
             ),
             maintenance_mode=settings.maintenance_mode,
         )
+        state.recognition_logs.set_media_check(state.recent_media.has)
         state._runtime_store = RuntimeSettingsStore(settings.data_dir / "runtime_settings.json")
         from openrecognition.gallery.model_registry import bind_active
 

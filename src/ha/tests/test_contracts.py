@@ -21,10 +21,21 @@ def test_config_flow_imports_person_mappings():
 
 def test_config_flow_reports_errors_on_base():
     source = (COMPONENT_ROOT / "config_flow.py").read_text()
-    assert 'errors["base"] = "invalid_auth"' in source
-    assert 'errors["base"] = "cannot_connect"' in source
+    assert 'return "invalid_auth"' in source
+    assert 'return "cannot_connect"' in source
+    assert 'return "invalid_ssl"' in source
+    assert 'errors["base"] = _connection_error_key(exc)' in source
     assert 'errors["invalid_auth"]' not in source
     assert 'errors["cannot_connect"]' not in source
+
+
+def test_config_flow_supports_reauth_and_reconfigure():
+    source = (COMPONENT_ROOT / "config_flow.py").read_text()
+    assert "async_step_reauth" in source
+    assert "async_step_reconfigure" in source
+    init = (COMPONENT_ROOT / "__init__.py").read_text()
+    assert "ConfigEntryAuthFailed" in init
+    assert "webhook_register_failed" in init
 
 
 def test_options_flow_does_not_construct_config_entry():

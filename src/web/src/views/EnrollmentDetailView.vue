@@ -36,6 +36,7 @@ import { pct } from "@/utils/confidence";
 import { canWrite } from "@/utils/roles";
 import { useAuth } from "@/composables/useAuth";
 import { useEventStream } from "@/composables/useEventStream";
+import { t } from "@/i18n";
 
 type Tab = "overview" | "samples" | "activity" | "settings";
 
@@ -83,11 +84,11 @@ const teaching = computed(() => route.query.teach === "1" || route.query.train =
 
 const tabOptions = computed(() => {
   const tabs: { value: Tab; label: string }[] = [
-    { value: "overview", label: "Overview" },
-    { value: "samples", label: "Samples" },
-    { value: "activity", label: "Activity" },
+    { value: "overview", label: t("overview.title") },
+    { value: "samples", label: t("library.samples") },
+    { value: "activity", label: t("activity.title") },
   ];
-  if (canManage.value) tabs.push({ value: "settings", label: "Settings" });
+  if (canManage.value) tabs.push({ value: "settings", label: t("nav.settings") });
   return tabs;
 });
 
@@ -97,9 +98,9 @@ async function evaluateQuality(silent = false) {
   try {
     const q = await api<QualityInfo>(`/v1/enrollments/${id.value}/evaluate`, { method: "POST" });
     enrollment.value = { ...enrollment.value, quality: q };
-    if (!silent) message.success("Quality updated");
+    if (!silent) message.success(t("profile.qualityUpdated"));
   } catch (e) {
-    if (!silent) message.error(e instanceof ApiError ? e.message : "Evaluate failed");
+    if (!silent) message.error(e instanceof ApiError ? e.message : t("profile.evaluateFailed"));
   } finally {
     evaluating.value = false;
   }
@@ -114,7 +115,7 @@ async function load() {
       await evaluateQuality(true);
     }
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Failed to load");
+    message.error(e instanceof ApiError ? e.message : t("profile.loadFailed"));
     router.push("/enrollments");
   } finally {
     loading.value = false;
@@ -142,9 +143,9 @@ async function toggleEnabled(v: boolean) {
       method: "PATCH",
       json: { enabled: v },
     });
-    message.success(v ? "Turned on" : "Turned off");
+    message.success(v ? t("profile.turnedOn") : t("profile.turnedOff"));
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Update failed");
+    message.error(e instanceof ApiError ? e.message : t("library.updateFailed"));
     await load();
   }
 }
@@ -186,11 +187,11 @@ const moreOptions = computed<DropdownOption[]>(() => {
   if (!enrollment.value) return [];
   const options: DropdownOption[] = [];
   if (canManage.value) {
-    options.push({ label: enrollment.value.enabled ? "Turn off" : "Turn on", key: "toggle" });
+    options.push({ label: enrollment.value.enabled ? t("library.turnOff") : t("library.turnOn"), key: "toggle" });
   }
   if (canWrite(role.value)) {
     if (options.length) options.push({ type: "divider", key: "d" });
-    options.push({ label: "Delete", key: "delete" });
+    options.push({ label: t("common.delete"), key: "delete" });
   }
   return options;
 });
@@ -199,10 +200,10 @@ async function onMore(key: string) {
   if (key === "toggle" && enrollment.value) await toggleEnabled(!enrollment.value.enabled);
   else if (key === "delete") {
     dialog.warning({
-      title: "Delete this?",
-      content: "Samples and the name are removed. This cannot be undone.",
-      positiveText: "Delete",
-      negativeText: "Cancel",
+      title: t("profile.deleteTitle"),
+      content: t("profile.deleteLead"),
+      positiveText: t("common.delete"),
+      negativeText: t("common.cancel"),
       onPositiveClick: () => remove(),
     });
   }
@@ -216,7 +217,7 @@ async function onSamplesUpdated(updated: EnrollmentOut) {
 async function addFiles() {
   const files = fileList.value.map((f) => f.file).filter((f): f is File => f != null);
   if (!files.length) {
-    message.warning("Select files to upload");
+    message.warning(t("profile.selectFiles"));
     return;
   }
   uploading.value = true;
@@ -228,9 +229,9 @@ async function addFiles() {
     enrollment.value = updated;
     samplesPanelRef.value?.reload();
     await evaluateQuality(true);
-    message.success(`${updated.sample_count} samples now`);
+    message.success(t("profile.samplesNow", { n: updated.sample_count }));
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Upload failed");
+    message.error(e instanceof ApiError ? e.message : t("profile.uploadFailed"));
   } finally {
     uploading.value = false;
   }
@@ -240,17 +241,17 @@ async function afterWizard(title: string, updated: EnrollmentOut) {
   enrollment.value = updated;
   samplesPanelRef.value?.reload();
   await evaluateQuality(true);
-  message.success(`${title}. Quality updated.`);
+  message.success(t("profile.wizardDone", { title }));
 }
 
 async function remove() {
   deleting.value = true;
   try {
     await api(`/v1/enrollments/${id.value}`, { method: "DELETE" });
-    message.success("Deleted");
+    message.success(t("profile.deleted"));
     router.push("/enrollments");
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Delete failed");
+    message.error(e instanceof ApiError ? e.message : t("profile.deleteFailed"));
   } finally {
     deleting.value = false;
   }
@@ -271,27 +272,27 @@ onMounted(async () => {
     <ContentSkeleton v-if="loading" variant="detail" />
 
     <template v-else-if="enrollment">
-      <PageHeader :title="enrollment.label" description="Samples teach this server who or what to recognize.">
+      <PageHeader :title="enrollment.label" :description="t('profile.lead')">
         <template #lead>
           <ProfileMark :label="enrollment.label" :type="enrollment.type" size="xl" />
         </template>
         <template #meta>
           <TypeTag :type="enrollment.type" />
           <StatusPill :enrollment="enrollment" />
-          <span class="or-muted or-small">{{ enrollment.sample_count }} samples</span>
+          <span class="or-muted or-small">{{ enrollment.sample_count === 1 ? t("overview.sampleOne") : t("profile.samplesN", { n: enrollment.sample_count }) }}</span>
           <span v-if="enrollment.quality" class="or-muted or-small">
-            Quality {{ pct(enrollment.quality.score) }}
+            {{ t("profile.quality", { n: pct(enrollment.quality.score) }) }}
           </span>
         </template>
         <template #action>
-          <NButton v-if="canTeach" type="primary" @click="openTeach">Add samples</NButton>
-          <NButton @click="goRecognize">Recognize</NButton>
+          <NButton v-if="canTeach" type="primary" @click="openTeach">{{ t("teach.title") }}</NButton>
+          <NButton @click="goRecognize">{{ t("library.recognize") }}</NButton>
           <NDropdown v-if="moreOptions.length" :options="moreOptions" @select="onMore">
-            <NButton :loading="deleting">More</NButton>
+            <NButton :loading="deleting">{{ t("common.more") }}</NButton>
           </NDropdown>
         </template>
         <template #tabs>
-          <SegmentedControl v-model="tab" aria-label="Profile sections" :options="tabOptions" />
+          <SegmentedControl v-model="tab" :aria-label="t('profile.sections')" :options="tabOptions" />
         </template>
       </PageHeader>
 
@@ -305,7 +306,7 @@ onMounted(async () => {
       <NAlert
         v-if="enrollment.duplicate_warning && tab === 'overview'"
         type="warning"
-        title="This may be a duplicate"
+        :title="t('profile.duplicate')"
         size="small"
         :bordered="false"
       >
@@ -315,57 +316,58 @@ onMounted(async () => {
       <NAlert
         v-if="(enrollment.outdated_sample_count ?? 0) > 0"
         type="warning"
-        title="Add samples for the current model"
+        :title="t('profile.outdatedTitle')"
         size="small"
         :bordered="false"
       >
-        {{ enrollment.outdated_sample_count }}
-        sample{{ enrollment.outdated_sample_count === 1 ? "" : "s" }}
-        {{ enrollment.outdated_sample_count === 1 ? "was" : "were" }}
-        saved with a different model. Matching still uses those samples until you add new ones.
-        <NButton v-if="canTeach" text type="primary" @click="openTeach">Add samples</NButton>
+        {{
+          enrollment.outdated_sample_count === 1
+            ? t("profile.outdatedOne")
+            : t("profile.outdatedMany", { n: enrollment.outdated_sample_count ?? 0 })
+        }}
+        <NButton v-if="canTeach" text type="primary" @click="openTeach">{{ t("teach.title") }}</NButton>
       </NAlert>
 
       <section v-if="tab === 'overview'" class="detail-grid">
         <div class="or-stack">
           <div v-if="!tested || !enrollment.quality?.usable" class="or-surface or-surface--md">
-            <p class="or-caps">Setup</p>
+            <p class="or-caps">{{ t("profile.setup") }}</p>
             <ol class="setup">
-              <li :class="{ done: enrollment.sample_count > 0 }">Add samples</li>
-              <li :class="{ done: enrollment.quality?.usable }">Quality looks good</li>
-              <li :class="{ done: tested }">Recognize once</li>
+              <li :class="{ done: enrollment.sample_count > 0 }">{{ t("teach.title") }}</li>
+              <li :class="{ done: enrollment.quality?.usable }">{{ t("profile.qualityGood") }}</li>
+              <li :class="{ done: tested }">{{ t("profile.recognizeOnce") }}</li>
             </ol>
           </div>
           <section v-if="enrollment.quality">
-            <h2 class="or-heading" style="margin-bottom: 12px">Quality</h2>
+            <h2 class="or-heading" style="margin-bottom: 12px">{{ t("profile.qualityTitle") }}</h2>
             <QualityBreakdown :quality="enrollment.quality" />
           </section>
         </div>
         <aside class="or-surface or-surface--md about">
-          <p class="or-caps">About</p>
+          <p class="or-caps">{{ t("profile.about") }}</p>
           <dl>
             <div>
               <dt>ID</dt>
               <dd class="or-mono">{{ enrollment.id }}</dd>
             </div>
             <div v-if="enrollment.species_hint">
-              <dt>Species</dt>
+              <dt>{{ t("profile.species") }}</dt>
               <dd>{{ enrollment.species_hint }}</dd>
             </div>
             <div>
-              <dt>Model</dt>
+              <dt>{{ t("sample.model") }}</dt>
               <dd>{{ enrollment.model_version ?? "—" }}</dd>
             </div>
             <div>
-              <dt>Created</dt>
+              <dt>{{ t("profile.created") }}</dt>
               <dd><TimeAgo :value="enrollment.created_at" /></dd>
             </div>
             <div>
-              <dt>Updated</dt>
+              <dt>{{ t("profile.updated") }}</dt>
               <dd><TimeAgo :value="enrollment.updated_at" /></dd>
             </div>
             <div v-if="lastSeen">
-              <dt>Last seen</dt>
+              <dt>{{ t("overview.lastSeen") }}</dt>
               <dd><TimeAgo :value="lastSeen" /></dd>
             </div>
           </dl>
@@ -392,21 +394,23 @@ onMounted(async () => {
       <NModal
         :show="teaching"
         preset="card"
-        title="Add samples"
+        :title="t('teach.title')"
         class="teach-modal"
         :style="{ width: 'min(720px, calc(100vw - 32px))' }"
         @update:show="(open: boolean) => { if (!open) closeTeach(); }"
       >
         <p class="or-muted or-small" style="margin: -4px 0 16px">
-          Pick what to teach, then record or upload. One kind at a time is easier.
+          {{ t("teach.lead") }}
         </p>
         <AddSamplesPanel
           v-model:file-list="fileList"
           :chrome="false"
           :enrollment-type="enrollment.type"
+          :enrollment-id="enrollment.id"
           :quality="enrollment.quality"
           :uploading="uploading"
           @upload="addFiles"
+          @url-added="onSamplesUpdated"
           @done="closeTeach"
           @open-voice-wizard="showVoiceWizard = true"
           @open-face-wizard="showFaceWizard = true"
@@ -419,14 +423,14 @@ onMounted(async () => {
         :enrollment-id="enrollment.id"
         :enrollment-label="enrollment.label"
         :enrollment-type="enrollment.type"
-        @completed="afterWizard('Voice samples added', $event)"
+        @completed="afterWizard(t('teach.voiceMore'), $event)"
       />
       <FaceEnrollmentModal
         v-if="enrollment.type === 'person'"
         v-model:show="showFaceWizard"
         :enrollment-id="enrollment.id"
         :enrollment-label="enrollment.label"
-        @completed="afterWizard('Face photos added', $event)"
+        @completed="afterWizard(t('teach.faceMore'), $event)"
       />
       <PhotoEnrollmentModal
         v-if="enrollment.type === 'pet' || enrollment.type === 'object'"
@@ -434,14 +438,14 @@ onMounted(async () => {
         :enrollment-id="enrollment.id"
         :enrollment-label="enrollment.label"
         :enrollment-type="enrollment.type"
-        @completed="afterWizard('Photos added', $event)"
+        @completed="afterWizard(t('teach.photoMore'), $event)"
       />
       <VideoEnrollmentModal
         v-model:show="showVideoWizard"
         :enrollment-id="enrollment.id"
         :enrollment-label="enrollment.label"
         :enrollment-type="enrollment.type"
-        @completed="afterWizard('Video clip added', $event)"
+        @completed="afterWizard(t('teach.videoGuided'), $event)"
       />
     </template>
   </div>

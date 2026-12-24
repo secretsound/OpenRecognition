@@ -20,9 +20,11 @@ import type { EnrollmentOut, SampleOut } from "@/types/api";
 import { ApiError } from "@/api/client";
 import {
   formatFitPct,
-  sampleFlagLabels,
-  sampleSourceLabels,
+  sampleDisplayLabel,
+  sampleFlagMeta,
+  sampleSourceLabel,
 } from "@/utils/sampleLabels";
+import { t } from "@/i18n";
 import SampleDetailModal from "@/components/SampleDetailModal.vue";
 import FilterBar from "@/components/kit/FilterBar.vue";
 import Chip from "@/components/kit/Chip.vue";
@@ -67,17 +69,17 @@ const modalityOptions = computed<SelectOption[]>(() => {
 const sourceOptions = computed<SelectOption[]>(() => {
   const sources = [...new Set(samples.value.map((s) => s.source))].sort();
   return sources.map((s) => ({
-    label: sampleSourceLabels[s] ?? s,
+    label: sampleSourceLabel(s),
     value: s,
   }));
 });
 
-const flagOptions: SelectOption[] = [
-  { label: "Old embedding model", value: "outdated_model" },
-  { label: "Poor match to profile", value: "poor_fit" },
-  { label: "Low match to profile", value: "low_fit" },
-  { label: "Source not recorded", value: "unknown_source" },
-];
+const flagOptions = computed<SelectOption[]>(() => [
+  { label: t("sample.oldModel"), value: "outdated_model" },
+  { label: t("sample.poorFit"), value: "poor_fit" },
+  { label: t("sample.lowFit"), value: "low_fit" },
+  { label: t("sample.unknownSource"), value: "unknown_source" },
+]);
 
 const hasActiveFilters = computed(
   () =>
@@ -109,9 +111,10 @@ const filteredSamples = computed(() => {
         s.model_version,
         s.modality,
         modalityLabel(s.modality),
-        sampleSourceLabels[s.source] ?? s.source,
+        sampleSourceLabel(s.source),
+        sampleDisplayLabel(s),
         s.phrase_text ?? "",
-        ...s.flags.map((f) => sampleFlagLabels[f]?.label ?? f),
+        ...s.flags.map((f) => sampleFlagMeta(f)?.label ?? f),
       ]
         .join(" ")
         .toLowerCase();
@@ -131,7 +134,9 @@ const pagination = computed(() => ({
   showSizePicker: true,
   pageSizes: [10, 25, 50, 100],
   prefix: (info: Parameters<NonNullable<PaginationProps["prefix"]>>[0]) =>
-    `${info.itemCount ?? 0} sample${info.itemCount === 1 ? "" : "s"}`,
+    (info.itemCount ?? 0) === 1
+      ? t("sample.countOne")
+      : t("sample.countMany", { n: info.itemCount ?? 0 }),
 }));
 
 watch([searchQuery, filterModality, filterSource, filterFlag], () => {
@@ -156,7 +161,7 @@ async function load() {
     samples.value = await api<SampleOut[]>(`/v1/enrollments/${props.enrollmentId}/samples`);
     checkedRowKeys.value = [];
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Failed to load samples");
+    message.error(e instanceof ApiError ? e.message : t("sample.loadListFailed"));
   } finally {
     loading.value = false;
   }
@@ -185,7 +190,7 @@ async function removeSampleIds(ids: string[]) {
   if (fail > 0) {
     message.warning(`Removed ${ok}; ${fail} could not be deleted`);
   } else if (ok > 0) {
-    message.success(`Removed ${ok} sample${ok === 1 ? "" : "s"}`);
+    message.success(ok === 1 ? t("sample.removedOne") : t("sample.removedMany", { n: ok }));
   }
   return { ok, fail };
 }
@@ -212,8 +217,8 @@ async function removeSelected() {
 }
 
 function modalityLabel(mod: string): string {
-  if (mod === "audio") return "Voice";
-  if (mod === "image") return "Face";
+  if (mod === "audio") return t("recognize.voice");
+  if (mod === "image") return t("sample.face");
   return mod;
 }
 
@@ -251,18 +256,18 @@ async function deleteFromDetail() {
 const columns = computed<DataTableColumns<SampleOut>>(() => [
   ...(props.canManage ? [{ type: "selection" as const }] : []),
   {
-    title: "Source",
+    title: t("sample.source"),
     key: "source_label",
     minWidth: 200,
     ellipsis: { tooltip: true },
     sorter: (a, b) => a.source_label.localeCompare(b.source_label),
     render(row) {
       const flag = row.flags[0];
-      const flagMeta = flag ? sampleFlagLabels[flag] : null;
+      const flagMeta = flag ? sampleFlagMeta(flag) : null;
       return h("div", { class: "source-cell" }, [
-        h("span", { class: "source-detail" }, row.source_label),
+        h("span", { class: "source-detail" }, sampleDisplayLabel(row)),
         h("div", { class: "source-meta" }, [
-          h(Chip, null, { default: () => sampleSourceLabels[row.source] ?? row.source }),
+          h(Chip, null, { default: () => sampleSourceLabel(row.source) }),
           flagMeta
             ? h(
                 Chip,
@@ -275,7 +280,7 @@ const columns = computed<DataTableColumns<SampleOut>>(() => [
     },
   },
   {
-    title: "Type",
+    title: t("library.type"),
     key: "modality",
     width: 100,
     sorter: (a, b) => a.modality.localeCompare(b.modality),
@@ -285,7 +290,7 @@ const columns = computed<DataTableColumns<SampleOut>>(() => [
     },
   },
   {
-    title: "Fit",
+    title: t("sample.fitTitle"),
     key: "centroid_similarity",
     width: 88,
     sorter: (a, b) => (a.centroid_similarity ?? -1) - (b.centroid_similarity ?? -1),
@@ -296,7 +301,7 @@ const columns = computed<DataTableColumns<SampleOut>>(() => [
     },
   },
   {
-    title: "Added",
+    title: t("sample.added"),
     key: "created_at",
     width: 120,
     sorter: (a, b) => a.created_at.localeCompare(b.created_at),
@@ -334,7 +339,7 @@ const columns = computed<DataTableColumns<SampleOut>>(() => [
                   },
                   { icon: () => h(NIcon, null, () => h(TrashOutline)) },
                 ),
-              default: () => "Remove this sample?",
+              default: () => t("sample.removeConfirm"),
             },
           ),
         ],
@@ -361,16 +366,16 @@ defineExpose({ reload: load });
   <div class="samples-panel">
     <div class="panel-header">
       <div>
-        <h2 class="or-heading">Samples</h2>
+        <h2 class="or-heading">{{ t("library.samples") }}</h2>
         <p class="or-muted or-small" style="margin-top: 4px">
-          What this profile already knows. Open a row for details.
+          {{ t("sample.lead") }}
         </p>
       </div>
       <NButton size="small" quaternary :loading="loading" @click="load">
         <template #icon>
           <NIcon><RefreshOutline /></NIcon>
         </template>
-        Refresh
+        {{ t("common.refresh") }}
       </NButton>
     </div>
 
@@ -379,13 +384,13 @@ defineExpose({ reload: load });
         v-model:value="searchQuery"
         clearable
         size="small"
-        placeholder="Search samples"
+        :placeholder="t('sample.search')"
         style="width: min(100%, 220px)"
       />
       <NSelect
         v-model:value="filterModality"
         :options="modalityOptions"
-        placeholder="Type"
+        :placeholder="t('library.type')"
         clearable
         size="small"
         style="width: 132px"
@@ -393,7 +398,7 @@ defineExpose({ reload: load });
       <NSelect
         v-model:value="filterSource"
         :options="sourceOptions"
-        placeholder="Source"
+        :placeholder="t('sample.source')"
         clearable
         size="small"
         style="width: 148px"
@@ -401,7 +406,7 @@ defineExpose({ reload: load });
       <NSelect
         v-model:value="filterFlag"
         :options="flagOptions"
-        placeholder="Flags"
+        :placeholder="t('sample.flags')"
         clearable
         size="small"
         style="width: 160px"
@@ -409,30 +414,30 @@ defineExpose({ reload: load });
     </FilterBar>
 
     <div v-if="canManage && selectionCount > 0" class="bulk-bar">
-      <span class="bulk-count">{{ selectionCount }} selected</span>
+      <span class="bulk-count">{{ t("sample.selected", { n: selectionCount }) }}</span>
       <NSpace :size="8">
-        <NButton size="small" quaternary @click="checkedRowKeys = []">Clear selection</NButton>
+        <NButton size="small" quaternary @click="checkedRowKeys = []">{{ t("sample.clearSelection") }}</NButton>
         <NPopconfirm @positive-click="removeSelected">
           <template #trigger>
             <NButton size="small" type="error" :loading="bulkDeleting">
               <template #icon>
                 <NIcon><TrashOutline /></NIcon>
               </template>
-              Delete selected
+              {{ t("sample.deleteSelected") }}
             </NButton>
           </template>
-          Delete {{ selectionCount }} sample{{ selectionCount === 1 ? "" : "s" }}? This cannot be undone.
+          {{ selectionCount === 1 ? t("sample.deleteSelectedConfirmOne") : t("sample.deleteSelectedConfirm", { n: selectionCount }) }}
         </NPopconfirm>
       </NSpace>
     </div>
 
     <EmptyState
       v-if="!loading && samples.length === 0"
-      title="No samples yet"
-      description="Add voice, photos, or a clip. They will show up here."
+      :title="t('sample.noSamples')"
+      :description="t('sample.noSamplesLead')"
     />
     <p v-else-if="!loading && filteredSamples.length === 0" class="or-muted" style="text-align: center">
-      Nothing matches.
+      {{ t("library.noMatch") }}
     </p>
     <DataList v-else :items="filteredSamples" :get-key="(row) => row.id">
       <template #table>
@@ -454,7 +459,7 @@ defineExpose({ reload: load });
       </template>
       <template #card="{ item }">
         <button type="button" class="or-list-card" @click="openSampleDetail(item)">
-          <span class="or-list-card__title">{{ item.source_label }}</span>
+          <span class="or-list-card__title">{{ sampleDisplayLabel(item) }}</span>
           <span class="or-list-card__meta">
             <Chip>{{ modalityLabel(item.modality) }}</Chip>
             <span>{{ formatFitPct(item.centroid_similarity) }}</span>

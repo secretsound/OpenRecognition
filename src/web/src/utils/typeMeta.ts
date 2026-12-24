@@ -5,19 +5,23 @@ import {
   PersonOutline,
 } from "@vicons/ionicons5";
 import type { EnrollmentType } from "@/types/api";
+import { t } from "@/i18n";
 
 export const typeMeta: Record<
   EnrollmentType,
-  { label: string; icon: typeof PersonOutline }
+  { icon: typeof PersonOutline }
 > = {
-  person: { label: "Person", icon: PersonOutline },
-  pet: { label: "Pet", icon: PawOutline },
-  object: { label: "Object", icon: CubeOutline },
-  sound: { label: "Sound", icon: MusicalNotesOutline },
+  person: { icon: PersonOutline },
+  pet: { icon: PawOutline },
+  object: { icon: CubeOutline },
+  sound: { icon: MusicalNotesOutline },
 };
 
 export function typeLabel(type: string): string {
-  return typeMeta[type as EnrollmentType]?.label ?? type;
+  if (type === "person" || type === "pet" || type === "object" || type === "sound") {
+    return t(`type.${type}`);
+  }
+  return type;
 }
 
 export function typeIcon(type: string) {

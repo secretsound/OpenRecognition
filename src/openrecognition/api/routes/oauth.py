@@ -95,6 +95,27 @@ def _client_secret(request: Request, form: dict[str, str]) -> tuple[str | None, 
     return client_id, secret
 
 
+_SCOPE_HELP = {
+    "read": "View the library, activity, and setup",
+    "recognize": "Run recognition",
+    "enroll": "Create profiles and add samples",
+    "update": "Change existing profiles",
+    "delete": "Remove profiles and samples",
+    "admin": "Full access, including models and settings",
+}
+
+
+def _scope_list_html(scopes: list[str] | None) -> str:
+    wanted = [scope for scope in (scopes or []) if scope in _SCOPE_HELP]
+    if not wanted:
+        wanted = list(ALLOWED_SCOPES)
+    items = "".join(
+        f"<li><strong>{html.escape(scope)}</strong> — {html.escape(_SCOPE_HELP[scope])}</li>"
+        for scope in wanted
+    )
+    return f"<p>This connection is asking for:</p><ul>{items}</ul>"
+
+
 def _login_page(
     *,
     ticket: str,
@@ -102,15 +123,18 @@ def _login_page(
     username: str | None,
     sso_enabled: bool,
     sso_label: str,
+    scopes: list[str] | None = None,
     error: str | None = None,
 ) -> HTMLResponse:
     safe_ticket = html.escape(ticket, quote=True)
     safe_client = html.escape(client_name or "this assistant")
     error_html = f"<p class='err'>{html.escape(error)}</p>" if error else ""
+    scopes_html = _scope_list_html(scopes)
     if username:
         body = f"""
         <p>Allow <strong>{safe_client}</strong> to use OpenRecognition as
         <strong>{html.escape(username)}</strong>?</p>
+        {scopes_html}
         <form method="post" action="/oauth/login">
           <input type="hidden" name="ticket" value="{safe_ticket}">
           <button type="submit" name="approve" value="1">Allow access</button>
@@ -127,6 +151,7 @@ def _login_page(
         body = f"""
         <p>Sign in with your OpenRecognition account to let
         <strong>{safe_client}</strong> connect.</p>
+        {scopes_html}
         {error_html}
         <form method="post" action="/oauth/login">
           <input type="hidden" name="ticket" value="{safe_ticket}">
@@ -279,6 +304,7 @@ def oauth_login_form(request: Request, ticket: str = "", state: AppState = Depen
         username=session["username"] if session else None,
         sso_enabled=bool(state.settings.sso_enabled),
         sso_label=state.settings.sso_label or "Single sign-on",
+        scopes=list(pending.get("scopes") or []),
     )
 
 
@@ -310,6 +336,7 @@ def oauth_login_submit(
                 username=None,
                 sso_enabled=bool(state.settings.sso_enabled),
                 sso_label=state.settings.sso_label or "Single sign-on",
+                scopes=list(pending.get("scopes") or []),
                 error="Too many sign-in attempts. Wait a minute and try again.",
             )
         user = state.sessions.authenticate_user(username, password)
@@ -320,6 +347,7 @@ def oauth_login_submit(
                 username=None,
                 sso_enabled=bool(state.settings.sso_enabled),
                 sso_label=state.settings.sso_label or "Single sign-on",
+                scopes=list(pending.get("scopes") or []),
                 error="Those credentials did not match.",
             )
         user_id = user["id"]
@@ -331,6 +359,7 @@ def oauth_login_submit(
             username=username_out,
             sso_enabled=bool(state.settings.sso_enabled),
             sso_label=state.settings.sso_label or "Single sign-on",
+            scopes=list(pending.get("scopes") or []),
         )
     user = state.sessions.get_user(user_id)
     if not user:

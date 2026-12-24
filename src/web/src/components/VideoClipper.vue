@@ -18,7 +18,6 @@ import { NIcon } from "naive-ui";
 import type { EnrollmentType } from "@/types/api";
 import {
   DEFAULT_VIDEO_LIMITS,
-  VIDEO_CODEC_UNSUPPORTED,
   type VideoLimits,
   type VideoModalityChoice,
   clipFileFromBlob,
@@ -29,6 +28,7 @@ import {
   validateClipDuration,
   validateClipSize,
 } from "@/utils/videoClip";
+import { t } from "@/i18n";
 
 const props = withDefaults(
   defineProps<{
@@ -102,21 +102,21 @@ const showModality = computed(() => {
 
 const modalityHint = computed(() => {
   if (props.enrollmentType === "person") {
-    return "Both extracts face frames and speech from the trimmed clip.";
+    return t("video.bothHint");
   }
   if (props.enrollmentType === "pet" || props.enrollmentType === "object") {
-    return "Video samples are used for visual matching only.";
+    return t("video.visualHint");
   }
-  return "Choose which pipelines to run on the trimmed clip.";
+  return t("video.chooseHint");
 });
 
 const hintText = computed(() => {
   const rec = `${recommended.value[0]}–${recommended.value[1]}s`;
   const max = formatDuration(maxDurationSec.value);
   if (props.mode === "enrollment") {
-    return `Load a video, drag the handles on the timeline to select a ${rec} segment (max ${max}), then extract.`;
+    return t("video.hintEnroll", { rec, max });
   }
-  return `Drag the timeline handles to pick your test segment (recommended ${rec}, max ${max}).`;
+  return t("video.hintTest", { rec, max });
 });
 
 function revokePreview() {
@@ -167,13 +167,13 @@ async function onPick(options: { file: UploadFileInfo }) {
   try {
     const meta = await loadVideoMetadata(file);
     if (meta.durationSec <= 0) {
-      throw new Error("Video has no readable duration.");
+      throw new Error(t("video.noDuration"));
     }
     sourceFile.value = file;
     durationSec.value = meta.durationSec;
     hasVideoTrack.value = meta.hasVideoTrack;
     if (!meta.hasVideoTrack) {
-      videoDecodeWarning.value = VIDEO_CODEC_UNSUPPORTED;
+      videoDecodeWarning.value = t("video.decodeFailed");
     }
     startSec.value = 0;
     const defaultEnd = Math.min(
@@ -184,7 +184,7 @@ async function onPick(options: { file: UploadFileInfo }) {
     endSec.value = defaultEnd;
     previewUrl.value = URL.createObjectURL(file);
   } catch (e) {
-    loadError.value = e instanceof Error ? e.message : "Could not load video.";
+    loadError.value = e instanceof Error ? e.message : t("video.loadFailed");
     message.error(loadError.value);
   }
 }
@@ -303,7 +303,7 @@ function paintPreviewFrame() {
   if (!video || !canvas) return;
   if (video.videoWidth <= 0) {
     hasVideoTrack.value = false;
-    videoDecodeWarning.value = VIDEO_CODEC_UNSUPPORTED;
+    videoDecodeWarning.value = t("video.decodeFailed");
     return;
   }
   hasVideoTrack.value = true;
@@ -316,7 +316,7 @@ function onVideoReady() {
   if (!video) return;
   if (video.videoWidth <= 0) {
     hasVideoTrack.value = false;
-    videoDecodeWarning.value = VIDEO_CODEC_UNSUPPORTED;
+    videoDecodeWarning.value = t("video.decodeFailed");
     return;
   }
   seekVideo(startSec.value || 0.01, { pause: true });
@@ -324,7 +324,7 @@ function onVideoReady() {
 
 function onVideoError() {
   videoDecodeWarning.value =
-    "Could not decode this video file in the browser. Try H.264 MP4 or VP8/WebM.";
+    t("video.decodeFailed");
   hasVideoTrack.value = false;
 }
 
@@ -369,7 +369,7 @@ function onVideoPlay() {
 async function extractClip() {
   if (!sourceFile.value) return;
   if (!hasVideoTrack.value) {
-    message.warning(videoDecodeWarning.value ?? VIDEO_CODEC_UNSUPPORTED);
+    message.warning(videoDecodeWarning.value ?? t("video.decodeFailed"));
     return;
   }
   if (durationError.value) {
@@ -386,9 +386,9 @@ async function extractClip() {
     }
     const clip = clipFileFromBlob(blob, sourceFile.value.name);
     model.value = clip;
-    message.success(`Clip ready (${formatDuration(clipDurationSec.value)})`);
+    message.success(t("video.readyLead", { name: t("video.ready"), time: formatDuration(clipDurationSec.value) }));
   } catch (e) {
-    message.error(e instanceof Error ? e.message : "Failed to extract clip");
+    message.error(e instanceof Error ? e.message : t("video.extractFailed"));
   } finally {
     extracting.value = false;
   }
@@ -417,8 +417,8 @@ defineExpose({
       <NUploadDragger>
         <div class="dragger-inner">
           <NIcon size="40" :depth="3"><CloudUploadOutline /></NIcon>
-          <p class="dragger-title">Choose a video file</p>
-          <p class="dragger-sub">MP4, WebM, MOV — long files OK; only the trimmed clip is uploaded</p>
+          <p class="dragger-title">{{ t("video.choose") }}</p>
+          <p class="dragger-sub">{{ t("video.formats") }}</p>
         </div>
       </NUploadDragger>
     </NUpload>
@@ -445,17 +445,17 @@ defineExpose({
           />
           <canvas ref="canvasRef" class="preview-canvas" />
           <div v-if="!hasVideoTrack" class="video-no-track">
-            <p>Video track not supported in this browser</p>
-            <p class="video-no-track-sub">Audio may still work · convert to H.264 MP4 for face/visual</p>
+            <p>{{ t("video.noTrack") }}</p>
+            <p class="video-no-track-sub">{{ t("video.noTrackLead") }}</p>
           </div>
         </div>
 
-        <div class="trim-rail" aria-label="Trim timeline">
+        <div class="trim-rail" :aria-label="t('video.trim')">
           <div class="transport-row">
             <button
               type="button"
               class="transport-btn"
-              :aria-label="isPlaying ? 'Pause' : 'Play'"
+              :aria-label="isPlaying ? t('video.pause') : t('video.play')"
               @click.stop="togglePlay"
             >
               <NIcon size="18">
@@ -468,7 +468,7 @@ defineExpose({
               <span class="transport-time-sep">/</span>
               {{ formatDuration(durationSec) }}
             </span>
-            <span v-if="isSeeking" class="transport-scrubbing">Scrubbing…</span>
+            <span v-if="isSeeking" class="transport-scrubbing">{{ t("video.scrubbing") }}</span>
           </div>
 
           <div
@@ -484,7 +484,7 @@ defineExpose({
               <button
                 type="button"
                 class="trim-handle trim-handle--start"
-                aria-label="Drag start time"
+                :aria-label="t('video.dragStart')"
                 @pointerdown.stop="startDrag('start', $event)"
               >
                 <span class="trim-handle-grip" />
@@ -493,7 +493,7 @@ defineExpose({
               <button
                 type="button"
                 class="trim-handle trim-handle--end"
-                aria-label="Drag end time"
+                :aria-label="t('video.dragEnd')"
                 @pointerdown.stop="startDrag('end', $event)"
               >
                 <span class="trim-handle-grip" />
@@ -510,7 +510,7 @@ defineExpose({
           <div class="trim-rail-meta">
             <span>0:00</span>
             <span class="trim-rail-selection">
-              {{ formatDuration(clipDurationSec) }} selected
+              {{ t("video.selected", { time: formatDuration(clipDurationSec) }) }}
             </span>
             <span>{{ formatDuration(durationSec) }}</span>
           </div>
@@ -523,7 +523,7 @@ defineExpose({
           ({{ formatDuration(clipDurationSec) }})
         </NTag>
         <NTag size="small" :bordered="false">
-          Recommended {{ recommended[0] }}–{{ recommended[1] }}s
+          {{ t("video.recommended", { a: recommended[0], b: recommended[1] }) }}
         </NTag>
       </div>
 
@@ -536,18 +536,18 @@ defineExpose({
       </NAlert>
 
       <div v-if="showModality" class="modality-row">
-        <span class="trim-label">Use for</span>
+        <span class="trim-label">{{ t("video.useFor") }}</span>
         <NRadioGroup v-model:value="modality" size="small">
-          <NRadioButton value="both">Both</NRadioButton>
-          <NRadioButton value="face">Face / visual</NRadioButton>
-          <NRadioButton value="audio">Voice only</NRadioButton>
+          <NRadioButton value="both">{{ t("video.both") }}</NRadioButton>
+          <NRadioButton value="face">{{ t("video.face") }}</NRadioButton>
+          <NRadioButton value="audio">{{ t("video.voiceOnly") }}</NRadioButton>
         </NRadioGroup>
       </div>
       <p v-if="showModality" class="modality-hint">{{ modalityHint }}</p>
 
       <NSpace :size="8" style="margin-top: 12px">
         <NButton quaternary size="small" :disabled="extracting" @click="resetAll">
-          Choose different file
+          {{ t("video.otherFile") }}
         </NButton>
         <NButton
           type="primary"
@@ -558,7 +558,7 @@ defineExpose({
           <template #icon>
             <NIcon><VideocamOutline /></NIcon>
           </template>
-          Extract clip
+          {{ t("video.extract") }}
         </NButton>
       </NSpace>
 
@@ -567,9 +567,9 @@ defineExpose({
         type="success"
         :bordered="false"
         style="margin-top: 12px"
-        title="Clip ready"
+        :title="t('video.ready')"
       >
-        {{ model.name }} ({{ formatDuration(clipDurationSec) }}) — submit when ready.
+        {{ t("video.readyLead", { name: model.name, time: formatDuration(clipDurationSec) }) }}
       </NAlert>
     </div>
 
