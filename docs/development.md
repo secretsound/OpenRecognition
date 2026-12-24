@@ -64,7 +64,7 @@ Uses [docker/Dockerfile.edge](../docker/Dockerfile.edge). Bootstrap runs on cont
 
 ```bash
 cd src/web && deno task install
-deno task build        # writes to src/web/dist/ (served by FastAPI at /)
+deno task build        # writes to src/web/dist/ (served by FastAPI at /); needs Node.js for vue-tsc
 # or for development:
 OPENRECOGNITION_WEB_ORIGIN=https://localhost:5173 openrecognition serve
 deno task dev

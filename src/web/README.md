@@ -5,6 +5,7 @@ Vue 3 + Naive UI console for the library, recognition, API keys, and connections
 ## Prerequisites
 
 - Deno 2+
+- Node.js 22+ (`vue-tsc` needs Node; Deno cannot typecheck Vue SFCs yet)
 - OpenRecognition API running on port 8080
 
 ## Development
