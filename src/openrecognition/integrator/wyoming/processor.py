@@ -151,6 +151,8 @@ def _speaker_match(
             candidates=candidates,
             gate_accepted=True,
             dry_run=False,
+            media=wav,
+            keep_media=state.settings.enrollment_media_retention == "keep",
         )
 
     return UtteranceResult(

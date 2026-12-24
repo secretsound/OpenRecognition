@@ -2,7 +2,7 @@
 
 ## Dev Container (recommended)
 
-Dependencies (`uvicorn`, `fastapi`, `onnxruntime`, **Node.js 22 + npm**, etc.) are **installed in the image at build time**. The repo is bind-mounted at `/workspace` when the container starts. On a new data directory the console asks you to create the admin account. Web UI dependencies are installed with the commands in [Web frontend](#web-frontend).
+Dependencies (`uvicorn`, `fastapi`, `onnxruntime`, **Deno 2**, etc.) are **installed in the image at build time**. The repo is bind-mounted at `/workspace` when the container starts. On a new data directory the console asks you to create the admin account. Web UI dependencies are installed with the commands in [Web frontend](#web-frontend).
 
 ### Setup
 
@@ -21,7 +21,7 @@ curl http://127.0.0.1:8080/health
 
 **API docs:** [Swagger](http://127.0.0.1:8080/docs) · [ReDoc](http://127.0.0.1:8080/redoc)
 
-**Web UI:** [http://127.0.0.1:8080/](http://127.0.0.1:8080/) after `npm run build` in [`src/web/`](../src/web/). For hot reload, see [src/web/README.md](../src/web/README.md). UI conventions: [ui-design.md](ui-design.md).
+**Web UI:** [http://127.0.0.1:8080/](http://127.0.0.1:8080/) after `deno task build` in [`src/web/`](../src/web/). For hot reload, see [src/web/README.md](../src/web/README.md). UI conventions: [ui-design.md](ui-design.md).
 
 Do **not** use a host `.venv` inside the repo — it is gitignored and will conflict if created on the host before opening the container.
 

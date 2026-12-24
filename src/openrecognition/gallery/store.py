@@ -296,6 +296,25 @@ class GalleryStore:
             (embedding_id, media_id),
         )
 
+    def store_sample_media(
+        self,
+        enrollment_id: str,
+        embedding_id: str,
+        data: bytes,
+        modality: str,
+    ) -> str:
+        """Keep the clip or photo that produced this sample."""
+        path = self.media_dir / f"{enrollment_id}_{uuid.uuid4().hex}"
+        path.write_bytes(data)
+        media_id = str(uuid.uuid4())
+        self.db.execute(
+            """INSERT INTO enrollment_media
+               (id, enrollment_id, path, modality, created_at, embedding_id)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (media_id, enrollment_id, str(path), modality, _now(), embedding_id),
+        )
+        return media_id
+
     def _refresh_centroid(self, enrollment_id: str, model_version: str) -> None:
         rows = self.db.fetchall(
             """SELECT vector, dim FROM embeddings
@@ -429,9 +448,14 @@ class GalleryStore:
     def _current_model_version(self, modality: str, enrollment_type: str) -> str:
         if self._version_resolver is not None:
             return self._version_resolver(modality, enrollment_type)
+        from openrecognition.inference.sound_identity import (
+            HEURISTIC_MODEL_VERSION as SOUND_HEURISTIC_MODEL_VERSION,
+        )
         from openrecognition.inference.speaker import HEURISTIC_MODEL_VERSION
         from openrecognition.inference.vision import FACE_MODEL_VERSION, VISUAL_MODEL_VERSION
 
+        if enrollment_type == "sound" and modality == "audio":
+            return SOUND_HEURISTIC_MODEL_VERSION
         if modality == "audio":
             return HEURISTIC_MODEL_VERSION
         if enrollment_type in ("pet", "object"):
@@ -647,7 +671,9 @@ class GalleryStore:
             issues.append("high_variance")
         target = self._quality_target(enrollment_type, modality)
         if n < target:
-            if modality == "audio":
+            if enrollment_type == "sound" and modality == "audio":
+                issues.append("recommend_more_samples")
+            elif modality == "audio":
                 issues.append("recommend_more_voice_samples")
             elif enrollment_type == "pet" and modality == "image":
                 issues.append("pet_recommend_more_samples")

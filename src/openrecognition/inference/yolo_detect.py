@@ -10,52 +10,9 @@ from PIL import Image
 from openrecognition.inference.onnx_helpers import run_session
 
 # COCO class ids useful for pets / common objects in home scenes.
-PET_CLASS_IDS = frozenset({14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24})
-OBJECT_CLASS_IDS = frozenset(
-    {
-        39,
-        40,
-        41,
-        42,
-        43,
-        44,
-        45,
-        46,
-        47,
-        48,
-        49,
-        50,
-        51,
-        52,
-        53,
-        54,
-        55,
-        56,
-        57,
-        58,
-        59,
-        60,
-        61,
-        62,
-        63,
-        64,
-        65,
-        66,
-        67,
-        68,
-        69,
-        70,
-        71,
-        72,
-        73,
-        74,
-        75,
-        76,
-        77,
-        78,
-        79,
-    }
-)
+# 14–23 are animals. 24 is backpack, which is an object, not a pet.
+PET_CLASS_IDS = frozenset({14, 15, 16, 17, 18, 19, 20, 21, 22, 23})
+OBJECT_CLASS_IDS = frozenset(range(24, 80))
 
 
 def _nms_xyxy(boxes: np.ndarray, scores: np.ndarray, iou_thres: float) -> list[int]:

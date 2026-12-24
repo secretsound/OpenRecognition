@@ -9,7 +9,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, EVENT_RECOGNITION_MATCH, EVENT_RECOGNITION_UNKNOWN
+from .const import (
+    DOMAIN,
+    EVENT_RECOGNITION_MATCH,
+    EVENT_RECOGNITION_NO_MATCH,
+    EVENT_RECOGNITION_UNKNOWN,
+)
 from .coordinator import OpenRecognitionCoordinator
 from .entity import OpenRecognitionEntity
 
@@ -32,6 +37,7 @@ class RecognitionEventEntity(OpenRecognitionEntity, EventEntity):
     _attr_event_types: ClassVar[list[str]] = [
         EVENT_RECOGNITION_MATCH,
         EVENT_RECOGNITION_UNKNOWN,
+        EVENT_RECOGNITION_NO_MATCH,
     ]
     _attr_icon = "mdi:face-recognition"
 

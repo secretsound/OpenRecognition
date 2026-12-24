@@ -199,6 +199,62 @@ class OpenRecognitionClient:
             params=params or None,
         )
 
+    async def recognize_video(
+        self,
+        video: bytes,
+        *,
+        min_confidence: float | None = None,
+        return_unknown: bool | None = None,
+        camera_id: str | None = None,
+        zone: str | None = None,
+        dry_run: bool = False,
+        include_candidates: bool = False,
+        video_modalities: str | None = None,
+        filename: str = "clip.mp4",
+        content_type: str = "video/mp4",
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"dry_run": dry_run}
+        if min_confidence is not None:
+            params["min_confidence"] = min_confidence
+        if return_unknown is not None:
+            params["return_unknown"] = return_unknown
+        if camera_id:
+            params["camera_id"] = camera_id
+        if zone:
+            params["zone"] = zone
+        if include_candidates:
+            params["include_candidates"] = True
+        if video_modalities:
+            params["video_modalities"] = video_modalities
+        files = {"file": (filename, video, content_type)}
+        timeout = max(self._timeout, 120.0)
+        try:
+            async with httpx.AsyncClient(
+                base_url=self._base,
+                headers=self._headers,
+                verify=self._verify,
+                timeout=timeout,
+            ) as client:
+                resp = await client.post(
+                    "/v1/recognize/video",
+                    files=files,
+                    params=params,
+                )
+        except httpx.TimeoutException as exc:
+            raise OpenRecognitionConnectionError("Request timed out") from exc
+        except httpx.HTTPError as exc:
+            if _is_ssl_error(exc):
+                raise OpenRecognitionSslError(
+                    "Could not verify the SSL certificate. "
+                    "Turn off Verify SSL for a self-signed LAN certificate."
+                ) from exc
+            raise OpenRecognitionConnectionError(str(exc)) from exc
+        if resp.status_code in (401, 403):
+            raise OpenRecognitionAuthError(resp.text or f"HTTP {resp.status_code}")
+        if resp.status_code >= 400:
+            raise OpenRecognitionError(resp.text or f"HTTP {resp.status_code}")
+        return resp.json()
+
     async def create_webhook(
         self,
         url: str,
@@ -209,7 +265,8 @@ class OpenRecognitionClient:
     ) -> dict[str, Any]:
         payload = {
             "url": url,
-            "events": events or ["recognition.match", "recognition.unknown"],
+            "events": events
+            or ["recognition.match", "recognition.unknown", "recognition.no_match"],
             "filters": filters if filters is not None else {},
             "debounce_seconds": debounce_seconds,
         }
@@ -226,8 +283,16 @@ class OpenRecognitionClient:
         suffix = p.suffix.lower()
         if suffix in (".wav",):
             return data, p.name, "audio/wav"
+        if suffix in (".mp3",):
+            return data, p.name, "audio/mpeg"
         if suffix in (".png",):
             return data, p.name, "image/png"
         if suffix in (".webp",):
             return data, p.name, "image/webp"
+        if suffix in (".mp4", ".m4v"):
+            return data, p.name, "video/mp4"
+        if suffix in (".webm",):
+            return data, p.name, "video/webm"
+        if suffix in (".mov",):
+            return data, p.name, "video/quicktime"
         return data, p.name, "image/jpeg"

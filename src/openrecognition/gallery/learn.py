@@ -70,6 +70,8 @@ def maybe_learn_sample(
     candidates: list[dict[str, Any]],
     gate_accepted: bool,
     dry_run: bool,
+    media: bytes | None = None,
+    keep_media: bool = False,
 ) -> str | None:
     """Store the embedding when this person is allowed to learn. None otherwise."""
     if not enrollment_id:
@@ -108,6 +110,8 @@ def maybe_learn_sample(
             model_version,
             meta=SampleMeta(source=LEARN_SOURCE, phrase_text=f"{percent}% match"),
         )
+        if keep_media and media:
+            gallery.store_sample_media(enrollment_id, sample_id, media, modality)
     except Exception:
         logger.exception(
             "Could not store a learned %s sample for %s",
@@ -134,6 +138,8 @@ def maybe_learn_voice(
     candidates: list[dict[str, Any]],
     gate_accepted: bool,
     dry_run: bool,
+    media: bytes | None = None,
+    keep_media: bool = False,
 ) -> str | None:
     """Store a sure voice match as a new audio sample."""
     return maybe_learn_sample(
@@ -146,6 +152,8 @@ def maybe_learn_voice(
         candidates=candidates,
         gate_accepted=gate_accepted,
         dry_run=dry_run,
+        media=media,
+        keep_media=keep_media,
     )
 
 
@@ -158,6 +166,8 @@ def maybe_learn_face(
     confidence: float,
     candidates: list[dict[str, Any]],
     dry_run: bool,
+    media: bytes | None = None,
+    keep_media: bool = False,
 ) -> str | None:
     """Store a sure face match as a new image sample."""
     return maybe_learn_sample(
@@ -170,4 +180,6 @@ def maybe_learn_face(
         candidates=candidates,
         gate_accepted=True,
         dry_run=dry_run,
+        media=media,
+        keep_media=keep_media,
     )

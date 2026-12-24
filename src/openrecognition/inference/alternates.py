@@ -46,7 +46,7 @@ def _file_embedder(state, category: str, version: str, kind: str):
 def speaker_alternates(state, gallery: list[dict]) -> dict:
     active = state.speaker.current_model_version()
     out = {}
-    for version in _versions(gallery, {"person", "sound"}):
+    for version in _versions(gallery, {"person"}):
         if version == active:
             continue
         if version == HEURISTIC_MODEL_VERSION:

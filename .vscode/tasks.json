@@ -15,7 +15,7 @@
     {
       "label": "OpenRecognition: web dev",
       "type": "shell",
-      "command": "npm run dev",
+      "command": "deno task dev",
       "options": {
         "cwd": "${workspaceFolder}/src/web"
       },

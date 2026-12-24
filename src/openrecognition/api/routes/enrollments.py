@@ -148,7 +148,7 @@ def _embed_sample(
                 "INVALID_MEDIA",
                 "Sound enrollments require audio files (WAV, MP3, FLAC, OGG).",
             )
-        return state.speaker.embed(data, stabilize=True), state.speaker.model_version, "audio"
+        return state.sound.embed(data), state.sound.current_model_version(), "audio"
     # person: voice and/or face
     if kind == "audio":
         return state.speaker.embed(data, stabilize=True), state.speaker.model_version, "audio"
@@ -571,10 +571,28 @@ def _duration_score(duration_ms: float | None) -> float:
     return 0.75
 
 
+def _sound_duration_score(duration_ms: float | None) -> float:
+    if duration_ms is None:
+        return 0.5
+    if duration_ms < 250:
+        return 0.15
+    if duration_ms < 400:
+        return 0.4
+    if duration_ms <= 8000:
+        return 1.0
+    if duration_ms <= 12000:
+        return 0.85
+    return 0.7
+
+
 def _preview_advice(issues: list[str], *, has_fit: bool, kind: str = "audio") -> str:
     if "silence" in issues:
+        if kind == "sound":
+            return "Almost no sound was heard. Record closer to the source."
         return "Almost no voice was heard. Move closer or speak louder."
     if "too_short" in issues:
+        if kind == "sound":
+            return "This clip is too short. Capture the whole event."
         return "Finish the whole sentence — four to six seconds works best."
     if "music" in issues:
         return "This sounds like music, not speech. Try again in a quiet room."
@@ -595,12 +613,18 @@ def _preview_advice(issues: list[str], *, has_fit: bool, kind: str = "audio") ->
     if "poor_fit" in issues:
         if kind == "image":
             return "This photo does not match the face you already taught. Make sure it is the same person."
+        if kind == "sound":
+            return "This clip does not match the sound you already taught. Record the same event again."
         return "This take does not match your other voice samples. Make sure it is the same person."
     if "low_fit" in issues:
         if kind == "image":
             return "This photo is a bit different from your other shots. Retake if it is not the same person."
+        if kind == "sound":
+            return "This clip is a bit different from your other samples. Record the same event again if this was a different sound."
         return "This take is a bit different from your other samples. Re-record if someone else was talking."
     if "a_bit_short" in issues:
+        if kind == "sound":
+            return "A little short. Capture the whole event if you can."
         return "A little short. Re-record if you cut off the last words."
     if has_fit:
         return "This take looks good and matches what you already taught."
@@ -618,12 +642,17 @@ def _preview_audio(
     speech = (gate.scores or {}).get("speech")
     issues: list[str] = []
 
-    if duration_ms is not None and duration_ms < 2500:
+    if etype == "sound":
+        if duration_ms is not None and duration_ms < 400:
+            issues.append("too_short")
+        elif duration_ms is not None and duration_ms < 800:
+            issues.append("a_bit_short")
+    elif duration_ms is not None and duration_ms < 2500:
         issues.append("too_short")
     elif duration_ms is not None and duration_ms < 4000:
         issues.append("a_bit_short")
 
-    if gate.gate == "reject" and gate.reason:
+    if etype != "sound" and gate.gate == "reject" and gate.reason:
         if gate.reason not in issues:
             issues.append(gate.reason)
 
@@ -641,10 +670,17 @@ def _preview_audio(
         sim = None
 
     speech_score = float(speech) if speech is not None else 0.5
-    if gate.gate == "reject":
+    if etype != "sound" and gate.gate == "reject":
         speech_score = min(speech_score, 0.25)
-    duration_score = _duration_score(duration_ms)
-    if sim is None:
+    duration_score = (
+        _sound_duration_score(duration_ms) if etype == "sound" else _duration_score(duration_ms)
+    )
+    if etype == "sound":
+        if sim is None:
+            score = duration_score
+        else:
+            score = 0.45 * duration_score + 0.55 * sim
+    elif sim is None:
         score = 0.45 * duration_score + 0.55 * speech_score
     else:
         score = 0.3 * duration_score + 0.35 * speech_score + 0.35 * sim
@@ -662,7 +698,11 @@ def _preview_audio(
         speech=round(speech_score, 3),
         centroid_similarity=round(sim, 4) if sim is not None else None,
         issues=issues,
-        advice=_preview_advice(issues, has_fit=sim is not None, kind="audio"),
+        advice=_preview_advice(
+            issues,
+            has_fit=sim is not None,
+            kind="sound" if etype == "sound" else "audio",
+        ),
     )
 
 

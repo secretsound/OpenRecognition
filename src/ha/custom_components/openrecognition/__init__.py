@@ -40,6 +40,7 @@ from .const import (
     SERVICE_AUDIO_GATE,
     SERVICE_RECOGNIZE_AUDIO,
     SERVICE_RECOGNIZE_IMAGE,
+    SERVICE_RECOGNIZE_VIDEO,
     SERVICE_RELOAD,
     SERVICES,
 )
@@ -62,6 +63,15 @@ SERVICE_SCHEMA_IMAGE = vol.Schema(
     {
         vol.Optional("file_path"): cv.string,
         vol.Optional("image_url"): cv.string,
+        vol.Optional("min_confidence"): vol.All(vol.Coerce(float), vol.Range(0, 1)),
+        vol.Optional("camera_id"): cv.string,
+        vol.Optional("zone"): cv.string,
+    }
+)
+
+SERVICE_SCHEMA_VIDEO = vol.Schema(
+    {
+        vol.Required("file_path"): cv.string,
         vol.Optional("min_confidence"): vol.All(vol.Coerce(float), vol.Range(0, 1)),
         vol.Optional("camera_id"): cv.string,
         vol.Optional("zone"): cv.string,
@@ -319,6 +329,29 @@ def _async_register_services(hass: HomeAssistant) -> None:
         coordinator.apply_recognition_payload(payload)
         return payload
 
+    async def recognize_video(call: ServiceCall) -> dict[str, Any]:
+        runtime = _runtime(hass)
+        entry: ConfigEntry = runtime["config_entry"]
+        client: OpenRecognitionClient = runtime["client"]
+        coordinator: OpenRecognitionCoordinator = runtime["coordinator"]
+        video, name, ctype = await hass.async_add_executor_job(
+            OpenRecognitionClient.read_file, call.data["file_path"]
+        )
+        min_c = call.data.get("min_confidence") or entry.options.get(
+            CONF_MIN_CONFIDENCE, DEFAULT_MIN_CONFIDENCE
+        )
+        result = await client.recognize_video(
+            video,
+            min_confidence=min_c,
+            camera_id=call.data.get("camera_id"),
+            zone=call.data.get("zone"),
+            filename=name,
+            content_type=ctype,
+        )
+        payload = _recognition_response(result, "service.recognize_video")
+        coordinator.apply_recognition_payload(payload)
+        return payload
+
     async def audio_gate(call: ServiceCall) -> dict[str, Any]:
         runtime = _runtime(hass)
         client: OpenRecognitionClient = runtime["client"]
@@ -352,6 +385,13 @@ def _async_register_services(hass: HomeAssistant) -> None:
         SERVICE_RECOGNIZE_IMAGE,
         recognize_image,
         schema=SERVICE_SCHEMA_IMAGE,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RECOGNIZE_VIDEO,
+        recognize_video,
+        schema=SERVICE_SCHEMA_VIDEO,
         supports_response=SupportsResponse.OPTIONAL,
     )
     hass.services.async_register(

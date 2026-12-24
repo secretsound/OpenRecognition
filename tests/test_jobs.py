@@ -83,3 +83,43 @@ def test_video_job_runs_video_pipeline(client, auth_headers, monkeypatch):
     assert done["status"] == "completed"
     assert done["result"]["entities"][0]["label"] == "Luke"
     assert done["result"]["entities"][0]["recognition_type"] == "face"
+
+
+def test_video_job_keeps_camera_and_zone(client, auth_headers, monkeypatch):
+    def fake_validate(data, *, max_duration_sec, max_bytes):
+        return 1.5
+
+    def fake_recognize(app_state, data, **kwargs):
+        return ([], None, None, None, [])
+
+    monkeypatch.setattr(
+        "openrecognition.api.routes.jobs.validate_video_clip", fake_validate
+    )
+    monkeypatch.setattr(
+        "openrecognition.api.routes.jobs.recognize_video_bytes", fake_recognize
+    )
+    response = client.post(
+        "/v1/jobs?camera_id=front_door&zone=porch",
+        headers=auth_headers,
+        files={"file": ("clip.mp4", b"not-a-real-mp4", "video/mp4")},
+    )
+    assert response.status_code == 202
+    fetched = client.get(f"/v1/jobs/{response.json()['id']}", headers=auth_headers)
+    meta = fetched.json()["result"]["meta"]
+    assert meta["camera_id"] == "front_door"
+    assert meta["zone"] == "porch"
+
+
+def test_recover_stale_jobs_marks_running_failed(client):
+    from openrecognition.api.routes.jobs import recover_stale_jobs
+
+    state = client.app.state.app_state
+    state.db.execute(
+        """INSERT INTO jobs (id, status, job_type, payload, created_at)
+           VALUES (?, ?, ?, ?, ?)""",
+        ("stale-job", "running", "video", "{}", "2026-01-01T00:00:00+00:00"),
+    )
+    assert recover_stale_jobs(state) >= 1
+    row = state.db.fetchone("SELECT status, error FROM jobs WHERE id = ?", ("stale-job",))
+    assert row["status"] == "failed"
+    assert "restarted" in (row["error"] or "")

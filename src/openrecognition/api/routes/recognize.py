@@ -57,6 +57,32 @@ def sort_entities(entities: list[EntityResult]) -> list[EntityResult]:
     return sorted(entities, key=rank)
 
 
+def match_enrolled_sounds(
+    state: AppState,
+    data: bytes,
+    min_confidence: float,
+    return_unknown: bool,
+    *,
+    include_candidates: bool = False,
+) -> tuple[list[EntityResult], list[dict]]:
+    gallery = [
+        row
+        for row in state.gallery.get_embeddings_for_match(modality="audio")
+        if row.get("type") == "sound"
+    ]
+    if not gallery:
+        return [], []
+    outcome = state.sound.match_retained(
+        data,
+        gallery,
+        min_confidence,
+        return_unknown,
+    )
+    entities = [EntityResult(**item) for item in outcome["matches"]]
+    candidates = outcome["candidates"] if include_candidates else []
+    return entities, candidates
+
+
 def event_for_entities(entities: list[EntityResult]) -> str | None:
     if any(item.entity_id and item.label != "unknown" for item in entities):
         return "recognition.match"
@@ -360,6 +386,8 @@ async def recognize_audio(
                     candidates=ranked,
                     gate_accepted=True,
                     dry_run=False,
+                    media=data,
+                    keep_media=state.settings.enrollment_media_retention == "keep",
                 )
             if include_candidates:
                 notes = []
@@ -376,6 +404,26 @@ async def recognize_audio(
             candidates=[],
             notes=["Audio gate rejected this clip — speaker matching was skipped."],
         )
+    if mode in ("identify", "full"):
+        sound_hits, sound_candidates = match_enrolled_sounds(
+            state,
+            data,
+            min_confidence,
+            return_unknown,
+            include_candidates=include_candidates,
+        )
+        entities.extend(sound_hits)
+        if include_candidates and sound_candidates:
+            ranked = list(ranked) + sound_candidates
+            notes = list(diagnostics.notes) if diagnostics else []
+            pipelines = list(diagnostics.pipelines) if diagnostics else []
+            if "sound" not in pipelines:
+                pipelines.append("sound")
+            diagnostics = RecognizeDiagnostics(
+                pipelines=pipelines or ["sound"],
+                candidates=[CandidateMatch(**c) for c in ranked if c.get("entity_id")],
+                notes=notes,
+            )
     if sound_events and mode in ("identify", "full"):
         session = state.inference_policy.get_session("audio_gate_classifier")
         entities.extend(classify_sound_events(data, session=session))
@@ -496,6 +544,8 @@ async def _recognize_image_bytes(
                 confidence=float(hit["confidence"]),
                 candidates=hit["candidates"],
                 dry_run=False,
+                media=data,
+                keep_media=state.settings.enrollment_media_retention == "keep",
             )
     diagnostics = None
     if diag_raw:

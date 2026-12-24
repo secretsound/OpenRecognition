@@ -476,6 +476,7 @@ export const catalogs: Record<CatalogLocale, Record<string, string>> = {
     "recognize.saveSample": "Save this as a sample",
     "recognize.createProfile": "Create a profile from this",
     "recognize.copyCurl": "Copy as curl",
+    "recognize.matches": "Matches",
     "recognize.candidates": "Candidates",
     "recognize.wouldMatch": "Would match",
     "recognize.below": "Below",

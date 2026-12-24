@@ -268,3 +268,26 @@ def test_daily_cap_stops_further_learning(tmp_path):
         is None
     )
     assert store.count_learned_today(en["id"]) == 1
+
+
+def test_learn_keeps_media_when_asked(tmp_path):
+    from openrecognition.gallery.learn import maybe_learn_voice
+
+    store = _store(tmp_path)
+    en = _person(store)
+    sample_id = maybe_learn_voice(
+        store,
+        en["id"],
+        _vec(),
+        "wespeaker-v1",
+        confidence=0.95,
+        candidates=_candidates(en["id"], 0.95, None),
+        gate_accepted=True,
+        dry_run=False,
+        media=b"RIFF-fake-wav",
+        keep_media=True,
+    )
+    assert sample_id
+    samples = store.list_samples(en["id"])
+    learned = next(row for row in samples if row.id == sample_id)
+    assert learned.media_stored

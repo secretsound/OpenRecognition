@@ -16,6 +16,7 @@ from openrecognition.gallery.store import GalleryStore
 from openrecognition.inference.audio_gate import AudioGateEngine
 from openrecognition.inference.inference_policy import InferencePolicy
 from openrecognition.inference.session_pool import ModelSessionPool
+from openrecognition.inference.sound_identity import SoundEngine
 from openrecognition.inference.speaker import SpeakerEngine
 from openrecognition.inference.vision import VisionEngine
 from openrecognition.integrator.debounce import DebounceService
@@ -47,6 +48,7 @@ class AppState:
     inference_policy: InferencePolicy
     gate: AudioGateEngine
     speaker: SpeakerEngine
+    sound: SoundEngine
     vision: VisionEngine
     debounce: DebounceService
     webhooks: WebhookService
@@ -289,6 +291,8 @@ class AppState:
                 return ver
             return heuristic
 
+        if enrollment_type == "sound" and modality == "audio":
+            return self.sound.current_model_version()
         if modality == "audio":
             return effective("speaker_embedding", HEURISTIC_MODEL_VERSION)
         if enrollment_type in ("pet", "object"):
@@ -326,6 +330,7 @@ class AppState:
             inference_policy=policy,
             gate=AudioGateEngine(pool, policy),
             speaker=SpeakerEngine(pool, policy),
+            sound=SoundEngine(pool, policy),
             vision=VisionEngine(pool, policy),
             debounce=debounce,
             webhooks=WebhookService(db, debounce),
@@ -360,6 +365,7 @@ class AppState:
             ),
             maintenance_mode=settings.maintenance_mode,
         )
+        state.sound.speaker = state.speaker
         state.recognition_logs.set_media_check(state.recent_media.has)
         state._runtime_store = RuntimeSettingsStore(settings.data_dir / "runtime_settings.json")
         from openrecognition.gallery.model_registry import bind_active

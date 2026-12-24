@@ -9,7 +9,7 @@ Wyoming speaker ID is built into the OpenRecognition service. The custom compone
 3. Enter the service URL and an API key with `read` and `recognize` scopes. Use `admin` if the component should register its webhook.
 4. Map each enrolled label to a `person` entity.
 
-The component polls presence and also accepts webhooks, so last-speaker sensors update when a match lands. Automation examples are in [`src/ha/docs/automations.md`](../../src/ha/docs/automations.md).
+The component polls presence and also accepts webhooks, so last-speaker sensors update when a match lands. Services cover audio, image, video, and the speech gate. Automation examples are in [`src/ha/docs/automations.md`](../../src/ha/docs/automations.md).
 
 ## Wyoming Assist STT (built-in, optional)
 

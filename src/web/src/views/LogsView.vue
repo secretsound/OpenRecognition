@@ -460,11 +460,18 @@ watch(
   flex-direction: column;
 }
 
+.or-table-wrap.logs-table {
+  flex: 1;
+  min-height: 280px;
+  height: 100%;
+}
+
 .logs-table :deep(.or-datalist__cards) {
   overflow: auto;
 }
 
-.logs-table :deep(.n-data-table) {
+.logs-table :deep(.n-data-table),
+.or-table-wrap.logs-table :deep(.n-data-table) {
   flex: 1;
   height: 100%;
 }

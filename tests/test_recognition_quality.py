@@ -230,6 +230,57 @@ def test_image_url_honors_match_policy(client, auth_headers, monkeypatch):
     assert seen["min_confidence"] == 0.91
 
 
+def test_yolo_backpack_is_an_object_not_a_pet():
+    from openrecognition.inference.yolo_detect import OBJECT_CLASS_IDS, PET_CLASS_IDS
+
+    assert 16 in PET_CLASS_IDS  # dog
+    assert 24 not in PET_CLASS_IDS  # backpack
+    assert 24 in OBJECT_CLASS_IDS
+    assert 26 in OBJECT_CLASS_IDS  # handbag
+    assert 28 in OBJECT_CLASS_IDS  # suitcase
+    assert PET_CLASS_IDS.isdisjoint(OBJECT_CLASS_IDS)
+
+
+def test_enrolled_sound_matches_when_gate_rejects(client, auth_headers, monkeypatch):
+    from openrecognition.models.schemas import GateResponse
+
+    clip = wav_bytes(duration=0.8, freq=173)
+    created = client.post(
+        "/v1/enrollments",
+        headers=auth_headers,
+        data={"type": "sound", "label": "FrontBell"},
+        files=[("files", ("bell.wav", clip, "audio/wav"))],
+    )
+    assert created.status_code == 200, created.text
+    enrollment_id = created.json()["id"]
+
+    def reject(_data):
+        return GateResponse(
+            gate="reject",
+            reason="music",
+            scores={"speech": 0.1, "music": 0.8, "noise": 0.1},
+            latency_ms=1.0,
+        )
+
+    monkeypatch.setattr(client.app.state.app_state.gate, "run", reject)
+    try:
+        response = client.post(
+            "/v1/recognize/audio?include_candidates=true",
+            headers=auth_headers,
+            files={"file": ("bell.wav", clip, "audio/wav")},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["gate"] == "reject"
+        labels = [item["label"] for item in body["entities"] if item.get("entity_id")]
+        assert "FrontBell" in labels
+        hit = next(item for item in body["entities"] if item["label"] == "FrontBell")
+        assert hit["type"] == "sound"
+        assert hit["recognition_type"] == "sound"
+    finally:
+        client.delete(f"/v1/enrollments/{enrollment_id}", headers=auth_headers)
+
+
 def test_sound_events_run_when_gate_rejects(client, auth_headers):
     state = client.app.state.app_state
     previous = state.default_include_sound_events

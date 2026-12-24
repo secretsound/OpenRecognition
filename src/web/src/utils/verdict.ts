@@ -16,7 +16,14 @@ export interface Verdict {
   modality: string | null;
 }
 
-function mediaWord(modality: string | null | undefined): string {
+function mediaWord(
+  modality: string | null | undefined,
+  recognitionType?: string | null,
+  entityType?: string | null,
+): string {
+  if (recognitionType === "sound" || entityType === "sound") {
+    return t("recognize.sound").toLowerCase();
+  }
   const word = formatLogMedia(modality).toLowerCase();
   return word === "—" ? t("verdict.media") : word;
 }
@@ -25,8 +32,11 @@ export function verdictFromRecognize(
   result: RecognizeResponse,
   opts?: { minConfidence?: number },
 ): Verdict {
+  const knownHit = result.entities.find(
+    (e) => e.entity_id && e.label !== "unknown",
+  );
   const soundHit = result.entities.find((e) => e.recognition_type === "sound_event");
-  if (result.gate === "reject" && !soundHit) {
+  if (result.gate === "reject" && !soundHit && !knownHit) {
     const reason = translateReason(result.reason) || t("reason.notSpeech");
     let extra = "";
     if (result.scores) {
@@ -54,7 +64,7 @@ export function verdictFromRecognize(
       kind: "match",
       sentence: t("verdict.matched", {
         name: best.label,
-        media: mediaWord(best.modality),
+        media: mediaWord(best.modality, best.recognition_type, best.type),
         score: pct(best.confidence),
         needed: neededPart,
       }),

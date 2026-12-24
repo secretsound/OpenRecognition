@@ -251,9 +251,28 @@ def recognize_video_bytes(
                         candidates=outcome["candidates"],
                         gate_accepted=True,
                         dry_run=False,
+                        media=wav,
+                        keep_media=state.settings.enrollment_media_retention == "keep",
                     )
             elif gate.gate != "accept":
                 notes.append("Audio gate rejected — speaker matching skipped.")
+            from openrecognition.api.routes.recognize import match_enrolled_sounds
+
+            sound_hits, sound_candidates = match_enrolled_sounds(
+                state,
+                wav,
+                min_confidence,
+                return_unknown,
+                include_candidates=include_candidates,
+            )
+            entities.extend(sound_hits)
+            if candidates_out is not None:
+                candidates_out.extend(sound_candidates)
+            if state.default_include_sound_events:
+                from openrecognition.inference.sound_events import classify_sound_events
+
+                session = state.inference_policy.get_session("audio_gate_classifier")
+                entities.extend(classify_sound_events(wav, session=session))
         except VideoDecodeError as exc:
             notes.append(str(exc))
 
@@ -308,7 +327,7 @@ def recognize_video_bytes(
                 for hit in learn_hits:
                     previous = face_learn.get(hit["entity_id"])
                     if previous is None or hit["confidence"] > previous["confidence"]:
-                        face_learn[hit["entity_id"]] = hit
+                        face_learn[hit["entity_id"]] = {**hit, "media": frame.jpeg_bytes}
             entities.extend(seen.values())
             if not dry_run:
                 from openrecognition.gallery.learn import maybe_learn_face
@@ -322,6 +341,8 @@ def recognize_video_bytes(
                         confidence=float(hit["confidence"]),
                         candidates=hit["candidates"],
                         dry_run=False,
+                        media=hit.get("media"),
+                        keep_media=state.settings.enrollment_media_retention == "keep",
                     )
             if not seen and frames:
                 notes.append(

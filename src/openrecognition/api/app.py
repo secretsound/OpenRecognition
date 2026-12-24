@@ -63,6 +63,9 @@ async def _idle_unload_loop(state: AppState) -> None:
 async def lifespan(app: FastAPI):
     state = AppState.create(settings)
     app.state.app_state = state
+    from openrecognition.api.routes.jobs import recover_stale_jobs
+
+    recover_stale_jobs(state)
     app.state.mcp_http = None
     mcp_manager = None
     built = build_http_mcp(state, app)

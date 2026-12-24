@@ -31,6 +31,22 @@ from openrecognition.pipelines.video import recognize_video_bytes
 router = APIRouter(prefix="/v1/jobs", tags=["jobs"])
 
 
+def recover_stale_jobs(state: AppState) -> int:
+    """Mark jobs left pending or running by a restart as failed."""
+    rows = state.db.fetchall(
+        "SELECT id FROM jobs WHERE status IN ('pending', 'running')"
+    )
+    if not rows:
+        return 0
+    now = _now()
+    for row in rows:
+        state.db.execute(
+            "UPDATE jobs SET status = ?, error = ?, completed_at = ? WHERE id = ?",
+            ("failed", "Server restarted before this job finished", now, row["id"]),
+        )
+    return len(rows)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -46,6 +62,8 @@ async def _run_video_job(
     video_modalities: str | None,
     include_candidates: bool,
     auth: dict | None,
+    camera_id: str | None = None,
+    zone: str | None = None,
 ) -> None:
     limits = state.video_limits()
     state.db.execute("UPDATE jobs SET status = ? WHERE id = ?", ("running", job_id))
@@ -82,6 +100,8 @@ async def _run_video_job(
                 hardware=state.hardware_info()["effective"],
                 latency_ms=0,
                 request_id=job_id,
+                camera_id=camera_id,
+                zone=zone,
                 dry_run=dry_run,
             ),
         )
@@ -124,6 +144,8 @@ async def create_job(
     dry_run: bool = Query(False),
     video_modalities: str | None = Query(None),
     include_candidates: bool = Query(False),
+    camera_id: str | None = None,
+    zone: str | None = None,
 ):
     job_id = str(uuid.uuid4())
     data = await file.read()
@@ -150,6 +172,8 @@ async def create_job(
         "dry_run": dry_run,
         "video_modalities": video_modalities,
         "include_candidates": include_candidates,
+        "camera_id": camera_id,
+        "zone": zone,
     }
     state.db.execute(
         """INSERT INTO jobs (id, status, job_type, payload, created_at)
@@ -167,6 +191,8 @@ async def create_job(
         video_modalities=video_modalities,
         include_candidates=include_candidates,
         auth=auth,
+        camera_id=camera_id,
+        zone=zone,
     )
     return JobOut(id=job_id, status="pending", created_at=_now())
 

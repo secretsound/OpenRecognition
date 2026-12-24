@@ -39,15 +39,18 @@ ATTR_VOICE_SCORE = "voice_score"
 
 EVENT_RECOGNITION_MATCH = "recognition.match"
 EVENT_RECOGNITION_UNKNOWN = "recognition.unknown"
+EVENT_RECOGNITION_NO_MATCH = "recognition.no_match"
 EVENT_SPEAKER_IDENTIFIED = "openrecognition_speaker_identified"
 
 SERVICE_RECOGNIZE_AUDIO = "recognize_audio"
 SERVICE_RECOGNIZE_IMAGE = "recognize_image"
+SERVICE_RECOGNIZE_VIDEO = "recognize_video"
 SERVICE_AUDIO_GATE = "audio_gate"
 SERVICE_RELOAD = "reload"
 SERVICES = (
     SERVICE_RECOGNIZE_AUDIO,
     SERVICE_RECOGNIZE_IMAGE,
+    SERVICE_RECOGNIZE_VIDEO,
     SERVICE_AUDIO_GATE,
     SERVICE_RELOAD,
 )

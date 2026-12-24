@@ -161,7 +161,7 @@ class SpeakerEngine:
         accepted_scores: list[tuple[str, float]] = []
         thresh_of = threshold_fn or accept_threshold
         for item in rows:
-            if item.get("type") not in ("person", "sound"):
+            if item.get("type") != "person":
                 continue
             if item["vector"].size != vector.size:
                 continue
@@ -238,7 +238,7 @@ class SpeakerEngine:
         active = self.current_model_version()
         groups: dict[str, list[dict]] = {}
         for item in gallery:
-            if item.get("type") not in ("person", "sound"):
+            if item.get("type") != "person":
                 continue
             version = str(item.get("model_version") or active)
             groups.setdefault(version, []).append(item)
@@ -265,7 +265,7 @@ class SpeakerEngine:
                 rank_gallery_matches(
                     vector,
                     rows,
-                    {"person", "sound"},
+                    {"person"},
                     min_confidence,
                     "speaker",
                     "audio",
@@ -340,7 +340,7 @@ class SpeakerEngine:
         return rank_gallery_matches(
             vector,
             gallery_for_model(gallery, self.current_model_version()),
-            {"person", "sound"},
+            {"person"},
             min_confidence,
             "speaker",
             "audio",

@@ -24,7 +24,14 @@ import ImageTestSource from "@/components/ImageTestSource.vue";
 import VideoTestSource from "@/components/VideoTestSource.vue";
 import { createVideoJob, pollJob, recognizeFile, recognizeImageUrl } from "@/api/recognize";
 import { api, apiForm, ApiError } from "@/api/client";
-import type { AppSettingsOut, EnrollmentOut, EnrollmentType, RecognizeResponse } from "@/types/api";
+import type {
+  AppSettingsOut,
+  CapabilitiesOut,
+  EnrollmentOut,
+  EnrollmentType,
+  EntityResult,
+  RecognizeResponse,
+} from "@/types/api";
 import { canWrite } from "@/utils/roles";
 import { useAuth } from "@/composables/useAuth";
 import {
@@ -65,6 +72,9 @@ const minConfidence = ref(0.75);
 const serverDefaultConfidence = ref(0.75);
 const enrollmentThreshold = ref<number | null>(null);
 const dryRun = ref(true);
+const videoLimits = ref({ ...DEFAULT_VIDEO_LIMITS });
+const resultPreviewUrl = ref<string | null>(null);
+const previewNatural = ref<{ width: number; height: number } | null>(null);
 
 const expectedLabel = computed(() => {
   const q = route.query.expect;
@@ -152,6 +162,14 @@ async function loadThresholdContext() {
   } catch {
     /* Keep the built-in 75% fallback if settings are unavailable. */
   }
+  try {
+    const caps = await api<CapabilitiesOut>("/v1/capabilities");
+    if (caps.video_limits) {
+      videoLimits.value = { ...DEFAULT_VIDEO_LIMITS, ...caps.video_limits };
+    }
+  } catch {
+    /* Keep built-in video limits if capabilities are unavailable. */
+  }
   const id = enrollmentIdFromQuery.value;
   if (!id) {
     enrollmentThreshold.value = null;
@@ -218,14 +236,16 @@ async function runTest(opts?: { silent?: boolean }) {
 
     const clipSec = videoTestSourceRef.value?.getClipDuration?.() ?? 0;
     const useJob =
-      modality.value === "video" && clipSec > DEFAULT_VIDEO_LIMITS.recognize_sync_max_sec;
+      modality.value === "video" && clipSec > videoLimits.value.recognize_sync_max_sec;
 
     if (useJob && file) {
       jobStatus.value = t("recognize.working");
       lastCurl.value = buildCurl("/v1/jobs", file, params);
       const job = await createVideoJob(file, params);
       jobStatus.value = t("recognize.stillWorking");
-      result.value = await pollJob(job.id);
+      result.value = await pollJob(job.id, {
+        timeoutMs: (videoLimits.value.recognize_async_max_sec + 30) * 1000,
+      });
     } else if (imageUrl && !file) {
       lastCurl.value = `curl -sS -X POST '/v1/recognize/image/url' -H 'Content-Type: application/json' -d '${JSON.stringify({ url: imageUrl })}'`;
       result.value = await recognizeImageUrl(imageUrl, params);
@@ -233,6 +253,7 @@ async function runTest(opts?: { silent?: boolean }) {
       lastCurl.value = buildCurl(path, file, params);
       result.value = await recognizeFile<RecognizeResponse>(path, file, params);
     }
+    if (result.value) setResultPreview();
 
     if (enrollmentIdFromQuery.value) {
       sessionStorage.setItem(`or-tested-${enrollmentIdFromQuery.value}`, "1");
@@ -366,6 +387,57 @@ const candidates = computed(() => {
   return [...list].sort((a, b) => b.confidence - a.confidence);
 });
 
+const knownMatches = computed(() => {
+  const list = result.value?.entities ?? [];
+  return list.filter((item) => item.entity_id && item.label !== "unknown");
+});
+
+const boxedMatches = computed(() =>
+  knownMatches.value.filter((item) => Array.isArray(item.bbox) && item.bbox.length === 4),
+);
+
+function setResultPreview() {
+  if (resultPreviewUrl.value?.startsWith("blob:")) {
+    URL.revokeObjectURL(resultPreviewUrl.value);
+  }
+  previewNatural.value = null;
+  if (modality.value !== "image") {
+    resultPreviewUrl.value = null;
+    return;
+  }
+  if (imageTestFile.value) {
+    resultPreviewUrl.value = URL.createObjectURL(imageTestFile.value);
+    return;
+  }
+  const url = imageTestUrl.value.trim();
+  resultPreviewUrl.value = url || null;
+}
+
+function onPreviewLoad(event: Event) {
+  const img = event.target as HTMLImageElement;
+  previewNatural.value = { width: img.naturalWidth, height: img.naturalHeight };
+}
+
+function boxStyle(entity: EntityResult): Record<string, string> {
+  const box = entity.bbox;
+  const natural = previewNatural.value;
+  if (!box || box.length < 4 || !natural?.width || !natural.height) {
+    return { display: "none" };
+  }
+  const longest = Math.max(natural.width, natural.height);
+  const scale = longest > 1024 ? longest / 1024 : 1;
+  const x1 = box[0] * scale;
+  const y1 = box[1] * scale;
+  const x2 = box[2] * scale;
+  const y2 = box[3] * scale;
+  return {
+    left: `${(x1 / natural.width) * 100}%`,
+    top: `${(y1 / natural.height) * 100}%`,
+    width: `${((x2 - x1) / natural.width) * 100}%`,
+    height: `${((y2 - y1) / natural.height) * 100}%`,
+  };
+}
+
 watch(enrollmentIdFromQuery, () => {
   void loadThresholdContext();
 });
@@ -492,6 +564,36 @@ onMounted(() => {
               <NButton v-if="lastCurl" text @click="copyCurl">{{ t("recognize.copyCurl") }}</NButton>
             </div>
           </article>
+
+          <div v-if="resultPreviewUrl && boxedMatches.length" class="match-preview or-surface or-surface--sm">
+            <div class="match-preview__stage">
+              <img
+                :src="resultPreviewUrl"
+                alt=""
+                class="match-preview__img"
+                @load="onPreviewLoad"
+              />
+              <div
+                v-for="item in boxedMatches"
+                :key="`${item.entity_id}-${item.bbox?.join(',')}`"
+                class="match-preview__box"
+                :style="boxStyle(item)"
+              >
+                <span>{{ item.label }} {{ pct(item.confidence) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="knownMatches.length > 1" class="or-surface or-surface--sm">
+            <p class="or-caps" style="margin-bottom: 10px">{{ t("recognize.matches") }}</p>
+            <ul class="cand-list">
+              <li v-for="row in knownMatches" :key="`${row.entity_id}-${row.recognition_type}`">
+                <ProfileMark :label="row.label" :type="row.type" size="sm" />
+                <span class="cand-list__name">{{ row.label }}</span>
+                <Chip tone="success">{{ pct(row.confidence) }}</Chip>
+              </li>
+            </ul>
+          </div>
 
           <div v-if="candidates.length" class="or-surface or-surface--sm">
             <p class="or-caps" style="margin-bottom: 10px">{{ t("recognize.candidates") }}</p>
@@ -625,6 +727,38 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
+}
+
+.match-preview__stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+
+.match-preview__img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border-radius: var(--or-radius-sm);
+}
+
+.match-preview__box {
+  position: absolute;
+  border: 2px solid var(--or-accent);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.match-preview__box span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translateY(-100%);
+  background: var(--or-accent);
+  color: var(--or-on-accent);
+  font-size: 11px;
+  padding: 1px 6px;
+  white-space: nowrap;
 }
 
 .verdict--match {

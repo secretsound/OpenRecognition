@@ -112,6 +112,30 @@ def test_sample_preview_does_not_persist(client, auth_headers):
     assert samples == []
 
 
+def test_sound_preview_keeps_a_short_clip(client, auth_headers):
+    created = client.post(
+        "/v1/enrollments",
+        headers=auth_headers,
+        data={"type": "sound", "label": "previewbell"},
+        files=[],
+    )
+    assert created.status_code == 200
+    eid = created.json()["id"]
+    try:
+        preview = client.post(
+            f"/v1/enrollments/{eid}/samples/preview",
+            headers=auth_headers,
+            files={"file": ("bell.wav", wav_bytes(duration=0.8, freq=173), "audio/wav")},
+        )
+        assert preview.status_code == 200
+        body = preview.json()
+        assert "too_short" not in body["issues"]
+        assert "voice" not in body["advice"].lower()
+        assert body["verdict"] == "keep"
+    finally:
+        client.delete(f"/v1/enrollments/{eid}", headers=auth_headers)
+
+
 def test_sample_preview_accepts_image(client, auth_headers):
     from io import BytesIO
 

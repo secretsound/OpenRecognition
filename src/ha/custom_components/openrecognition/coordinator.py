@@ -131,17 +131,29 @@ class OpenRecognitionCoordinator(DataUpdateCoordinator[CoordinatorData]):
             match.modality = top.get("modality")
             match.recognition_type = top.get("recognition_type")
 
-        if self.data:
-            self.data.last_match = match
-            if match.modality in ("audio", "video") or (
+        soundish = match.recognition_type in ("sound", "sound_event") or match.label in (
+            None,
+            "",
+            "unknown",
+        )
+        speakerish = not soundish and (
+            match.modality in ("audio", "video")
+            or (
                 match.recognition_type
                 and (
                     "speaker" in str(match.recognition_type)
                     or match.recognition_type == "person"
                 )
-            ):
+            )
+        )
+        if self.data:
+            self.data.last_match = match
+            if speakerish:
                 self.data.last_speaker = match
         else:
-            self.data = CoordinatorData(last_match=match, last_speaker=match)
+            self.data = CoordinatorData(
+                last_match=match,
+                last_speaker=match if speakerish else LastMatch(),
+            )
 
         self.async_set_updated_data(self.data)

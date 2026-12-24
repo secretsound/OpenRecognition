@@ -50,3 +50,30 @@ def test_outdated_flag_when_sample_version_differs(tmp_path):
     assert listed["outdated_sample_count"] == 1
     quality = store.evaluate_enrollment(en["id"])
     assert "outdated_model" in quality.issues
+
+
+def test_sound_samples_use_sound_model_version(client, auth_headers):
+    from tests.helpers import wav_bytes
+
+    created = client.post(
+        "/v1/enrollments",
+        headers=auth_headers,
+        data={"type": "sound", "label": "versionbell"},
+        files=[("files", ("bell.wav", wav_bytes(duration=0.8, freq=173), "audio/wav"))],
+    )
+    assert created.status_code == 200, created.text
+    enrollment_id = created.json()["id"]
+    try:
+        samples = client.get(
+            f"/v1/enrollments/{enrollment_id}/samples", headers=auth_headers
+        ).json()
+        assert samples
+        assert samples[0]["model_version"] == "sound-heuristic-v1"
+        assert "outdated_model" not in samples[0]["flags"]
+        quality = client.post(
+            f"/v1/enrollments/{enrollment_id}/evaluate", headers=auth_headers
+        ).json()
+        assert quality["modalities"][0]["sample_count"] == 1
+        assert "no_samples" not in quality["issues"]
+    finally:
+        client.delete(f"/v1/enrollments/{enrollment_id}", headers=auth_headers)

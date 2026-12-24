@@ -96,7 +96,7 @@ automation:
             ({{ match.confidence | float(0) | round(2) }})
 ```
 
-`recognized.entities` is the API result from that call. The same response shape is returned by `openrecognition.recognize_audio` and `openrecognition.audio_gate`.
+`recognized.entities` is the API result from that call. The same response shape is returned by `openrecognition.recognize_audio`, `openrecognition.recognize_video`, and `openrecognition.audio_gate`.
 
 Or use `image_url` with a Frigate / camera proxy URL:
 

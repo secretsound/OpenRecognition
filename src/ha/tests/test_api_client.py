@@ -90,6 +90,7 @@ async def test_create_webhook():
     assert sub["id"] == "wh-1"
     sent = respx.calls.last.request
     assert b'"filters":{}' in sent.content.replace(b" ", b"")
+    assert b"recognition.no_match" in sent.content
 
 
 @respx.mock
@@ -119,6 +120,27 @@ async def test_recognize_image_url_sends_min_confidence():
     request = route.calls.last.request
     assert request.url.params["min_confidence"] == "0.82"
     assert b'"min_confidence":0.82' in request.content.replace(b" ", b"")
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_recognize_video_posts_clip():
+    route = respx.post(f"{BASE}/v1/recognize/video").mock(
+        return_value=httpx.Response(
+            200,
+            json={"entities": [], "meta": {"latency_ms": 1.0}},
+        )
+    )
+    client = OpenRecognitionClient(BASE, "secret")
+    await client.recognize_video(
+        b"fake-mp4",
+        min_confidence=0.8,
+        camera_id="front_door",
+        filename="clip.mp4",
+    )
+    request = route.calls.last.request
+    assert request.url.params["min_confidence"] == "0.8"
+    assert request.url.params["camera_id"] == "front_door"
 
 
 def test_ssl_error_helper():

@@ -424,6 +424,20 @@ button.or-chip {
   padding: 0;
 }
 
+.or-datalist {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.or-datalist__table {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .or-datalist__cards {
   display: none;
   flex-direction: column;

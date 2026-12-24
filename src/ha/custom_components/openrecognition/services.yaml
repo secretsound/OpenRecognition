@@ -70,6 +70,35 @@ recognize_image:
       selector:
         text: {}
 
+recognize_video:
+  name: Recognize video
+  description: >
+    Identify people, pets, objects, or sounds in a short video clip.
+    Returns the recognition payload when the call stores a response.
+  fields:
+    file_path:
+      name: File path
+      description: Local path to a video file (MP4, WebM, MOV).
+      required: true
+      example: /media/doorbell.mp4
+      selector:
+        text: {}
+    min_confidence:
+      name: Minimum confidence
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+    camera_id:
+      name: Camera ID
+      selector:
+        text: {}
+    zone:
+      name: Zone
+      selector:
+        text: {}
+
 audio_gate:
   name: Audio gate
   description: >
