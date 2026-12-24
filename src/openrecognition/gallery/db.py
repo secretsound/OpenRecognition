@@ -80,7 +80,10 @@ CREATE TABLE IF NOT EXISTS webhook_subscriptions (
     filters TEXT NOT NULL,
     debounce_seconds INTEGER NOT NULL DEFAULT 30,
     include_details INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    last_success_at TEXT,
+    last_error TEXT,
+    last_status INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS presence (

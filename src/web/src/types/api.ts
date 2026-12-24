@@ -235,6 +235,9 @@ export interface WebhookSubscriptionOut {
   debounce_seconds: number;
   include_details: boolean;
   created_at: string;
+  last_success_at?: string | null;
+  last_error?: string | null;
+  last_status?: number | null;
 }
 
 export interface MqttIntegrationOut {
@@ -815,7 +818,10 @@ export interface ConsoleOverviewOut {
   last_seen: PresenceEntry | null;
   models_ready: boolean;
   wyoming_enabled: boolean;
+  wyoming_available: boolean;
+  wyoming_listen_error: string | null;
   webhook_count: number;
+  webhook_error_count: number;
   has_recognition: boolean;
   hardware: string;
   models: Record<string, string>;

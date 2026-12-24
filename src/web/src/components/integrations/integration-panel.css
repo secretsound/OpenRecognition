@@ -400,6 +400,10 @@
   font-weight: 600;
 }
 
+.wh-error {
+  color: var(--n-error-color);
+}
+
 
 .wy-ha-card {
   display: flex;

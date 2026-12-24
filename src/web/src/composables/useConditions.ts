@@ -2,6 +2,8 @@ import { computed, onMounted, ref } from "vue";
 import { api } from "@/api/client";
 import type { AppSettingsOut, CapabilitiesOut, WyomingIntegrationOut } from "@/types/api";
 import { isSecureEnoughForMic } from "@/utils/secureContext";
+import { canAdmin } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 
 export type ConditionTone = "warning" | "error" | "info";
 
@@ -18,7 +20,9 @@ const wyoming = ref<WyomingIntegrationOut | null>(null);
 const loaded = ref(false);
 
 export function useConditions(capabilities: { value: CapabilitiesOut | null }) {
+  const { role } = useAuth();
   const insecure = computed(() => typeof window !== "undefined" && !isSecureEnoughForMic());
+  const admin = computed(() => canAdmin(role.value));
 
   const items = computed<Condition[]>(() => {
     const list: Condition[] = [];
@@ -37,7 +41,7 @@ export function useConditions(capabilities: { value: CapabilitiesOut | null }) {
         tone: "warning",
         title: "Maintenance mode is on",
         detail: "Recognition and new samples are paused. You can still use this console.",
-        to: "/settings",
+        to: admin.value ? "/settings" : undefined,
       });
     }
     const inference = capabilities.value?.inference;
@@ -48,8 +52,10 @@ export function useConditions(capabilities: { value: CapabilitiesOut | null }) {
         id: "models",
         tone: "info",
         title: "Matching is using the built-in guess",
-        detail: "Download a model set for real voice and face matching.",
-        to: "/models",
+        detail: admin.value
+          ? "Download a model set for real voice and face matching."
+          : "Ask an admin to download a model set for real voice and face matching.",
+        to: admin.value ? "/models" : undefined,
       });
     }
     if (wyoming.value?.ports_conflict) {

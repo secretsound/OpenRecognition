@@ -1,4 +1,4 @@
-export type KeyPreset = "default" | "mcp" | "integration";
+export type KeyPreset = "default" | "mcp" | "integration" | "homeAssistant";
 
 export interface KeyPermission {
   id: "read" | "recognize" | "enroll" | "update" | "delete" | "admin";
@@ -59,7 +59,7 @@ export function permissionChips(scopes: string[]): { id: string; label: string; 
 }
 
 export function scopesForPreset(preset: KeyPreset): string[] {
-  if (preset === "mcp") return ["read", "recognize"];
+  if (preset === "mcp" || preset === "homeAssistant") return ["read", "recognize"];
   if (preset === "integration") return ["recognize"];
   return [];
 }

@@ -5,6 +5,7 @@ import {
   NUpload,
   NUploadDragger,
   NIcon,
+  NInput,
   NTag,
   NSpace,
   useMessage,
@@ -18,10 +19,11 @@ import {
 import CameraCapture from "@/components/CameraCapture.vue";
 
 const file = defineModel<File | null>({ required: true });
+const imageUrl = defineModel<string>("url", { default: "" });
 
 const message = useMessage();
 
-const source = ref<"upload" | "camera" | null>(null);
+const source = ref<"upload" | "camera" | "url" | null>(null);
 const fileList = ref<UploadFileInfo[]>([]);
 const previewUrl = ref<string | null>(null);
 const imageMeta = ref<{ width: number; height: number; sizeLabel: string } | null>(null);
@@ -76,9 +78,10 @@ function syncFileFromUpload() {
 watch(source, (mode) => {
   fileList.value = [];
   file.value = null;
+  imageUrl.value = "";
   revokePreview();
   imageMeta.value = null;
-  if (mode === "upload") {
+  if (mode !== "camera") {
     cameraRef.value?.stopCamera();
   }
 });
@@ -94,11 +97,13 @@ async function onCameraCapture(captured: File) {
 function clearImage() {
   fileList.value = [];
   file.value = null;
+  imageUrl.value = "";
   revokePreview();
   imageMeta.value = null;
 }
 
 const hasImage = computed(() => file.value != null);
+const hasUrl = computed(() => imageUrl.value.trim().length > 0);
 </script>
 
 <template>
@@ -112,10 +117,14 @@ const hasImage = computed(() => file.value != null);
         <span class="or-choice-card__title">Use the camera</span>
         <span class="or-choice-card__desc">Take a photo now and check it.</span>
       </button>
+      <button type="button" class="or-choice-card" @click="source = 'url'">
+        <span class="or-choice-card__title">Use a web address</span>
+        <span class="or-choice-card__desc">Fetch a snapshot URL, including a Frigate camera image.</span>
+      </button>
     </div>
 
-    <NButton v-else text type="primary" class="source-switch" @click="source = source === 'upload' ? 'camera' : 'upload'">
-      {{ source === "upload" ? "Use the camera instead" : "Upload a photo instead" }}
+    <NButton v-else text type="primary" class="source-switch" @click="source = null">
+      Choose a different source
     </NButton>
 
     <div v-if="source === 'upload'" class="source-panel">
@@ -139,12 +148,39 @@ const hasImage = computed(() => file.value != null);
       </NUpload>
     </div>
 
+    <div v-else-if="source === 'url'" class="source-panel">
+      <NInput
+        v-model:value="imageUrl"
+        placeholder="https://nvr.local/api/frigate/notifications/…/snapshot.jpg"
+        clearable
+      />
+      <p class="dragger-hint" style="margin-top: 8px">
+        The server fetches the image. Use an address this machine can reach.
+      </p>
+    </div>
+
     <div v-else-if="source === 'camera'" class="source-panel source-panel--camera">
       <CameraCapture
         ref="cameraRef"
         hint="Frame your subject, then capture. The preview below updates after capture."
         @capture="onCameraCapture"
       />
+    </div>
+
+    <div v-if="source === 'url' && hasUrl" class="preview-panel">
+      <div class="preview-header">
+        <NSpace align="center" :size="8">
+          <NIcon size="18" color="var(--n-primary-color)"><ImageOutline /></NIcon>
+          <span class="preview-title">Ready to test</span>
+        </NSpace>
+        <NButton quaternary size="small" @click="clearImage">
+          <template #icon>
+            <NIcon><RefreshOutline /></NIcon>
+          </template>
+          Clear
+        </NButton>
+      </div>
+      <p class="preview-name">{{ imageUrl }}</p>
     </div>
 
     <div v-if="hasImage && previewUrl" class="preview-panel">

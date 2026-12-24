@@ -16,6 +16,8 @@ import { ApiError } from "@/api/client";
 import ContentSkeleton from "@/components/kit/ContentSkeleton.vue";
 import SegmentedControl from "@/components/kit/SegmentedControl.vue";
 import CreateApiKeyModal from "@/components/CreateApiKeyModal.vue";
+import { canAdmin } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 import "./integration-panel.css";
 
 type HostId = "cursor" | "claude" | "vscode" | "other";
@@ -124,6 +126,7 @@ const CAPABILITIES: Record<string, { label: string; hint: string; actions: Recor
 };
 
 const message = useMessage();
+const { role } = useAuth();
 const loading = ref(true);
 const info = ref<McpIntegrationOut | null>(null);
 const host = ref<HostId>("cursor");
@@ -346,7 +349,7 @@ onMounted(load);
               Turn on Add to create profiles, and Full access to download models or connect Home Assistant.
             </p>
           </div>
-          <NButton type="primary" @click="showCreateKey = true">
+          <NButton v-if="canAdmin(role)" type="primary" @click="showCreateKey = true">
             <template #icon>
               <NIcon :component="KeyOutline" />
             </template>

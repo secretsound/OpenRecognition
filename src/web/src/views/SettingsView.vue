@@ -44,6 +44,7 @@ import { webUiVersion, buildRuntime } from "@/buildInfo";
 import { ensureSystemInfo, lanApiUrls as buildLanUrls } from "@/utils/settingsSystem";
 import { setLocale, t } from "@/i18n";
 import { setDisplayTimeZone } from "@/utils/time";
+import { waitForServiceBack } from "@/utils/waitForService";
 
 const message = useMessage();
 const router = useRouter();
@@ -281,25 +282,6 @@ async function copyText(text: string, label: string) {
   } catch {
     message.error(t("settings.copyFailed"));
   }
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitForServiceBack(timeoutMs = 90_000) {
-  await sleep(1200);
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch("/health", { credentials: "include" });
-      if (res.ok) return;
-    } catch {
-      /* service down */
-    }
-    await sleep(1500);
-  }
-  throw new Error(t("settings.restartWait"));
 }
 
 async function restartService() {

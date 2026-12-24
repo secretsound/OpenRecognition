@@ -4,7 +4,7 @@ import { useRouter } from "vue-router";
 import { NInput, NModal } from "naive-ui";
 import { api } from "@/api/client";
 import type { EnrollmentOut } from "@/types/api";
-import { canAdmin } from "@/utils/roles";
+import { canAdmin, canWrite } from "@/utils/roles";
 import { useAuth } from "@/composables/useAuth";
 import { t } from "@/i18n";
 
@@ -20,17 +20,21 @@ const pages = computed(() => {
   const items = [
     { label: t("nav.overview"), to: "/", hint: t("palette.home") },
     { label: t("nav.library"), to: "/enrollments", hint: t("palette.profiles") },
-    { label: t("nav.new"), to: "/enrollments/new", hint: t("palette.new") },
     { label: t("nav.recognize"), to: "/test", hint: t("palette.recognize") },
     { label: t("nav.activity"), to: "/logs" },
     { label: t("nav.connections"), to: "/integrations" },
-    { label: t("nav.users"), to: "/users" },
-    { label: t("nav.apiKeys"), to: "/keys" },
-    { label: t("nav.settings"), to: "/settings" },
   ];
+  if (canWrite(role.value)) {
+    items.splice(2, 0, { label: t("nav.new"), to: "/enrollments/new", hint: t("palette.new") });
+  }
   if (canAdmin(role.value)) {
-    items.splice(items.findIndex((i) => i.to === "/keys"), 0, { label: t("nav.groups"), to: "/groups" });
-    items.push({ label: t("nav.models"), to: "/models" });
+    items.push(
+      { label: t("nav.users"), to: "/users" },
+      { label: t("nav.groups"), to: "/groups" },
+      { label: t("nav.apiKeys"), to: "/keys" },
+      { label: t("nav.models"), to: "/models" },
+      { label: t("nav.settings"), to: "/settings" },
+    );
   }
   return items;
 });

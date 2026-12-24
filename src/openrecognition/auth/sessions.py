@@ -334,6 +334,41 @@ class SessionService:
     def delete_sessions_for_user(self, user_id: str) -> None:
         self.db.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
 
+    def verify_user_password(self, user_id: str, password: str) -> bool:
+        row = self.db.fetchone("SELECT password_hash FROM users WHERE id = ?", (user_id,))
+        if not row:
+            return False
+        try:
+            return bcrypt.checkpw(_password_bytes(password), row["password_hash"].encode())
+        except ValueError:
+            return False
+
+    def change_password(
+        self,
+        user_id: str,
+        current_password: str,
+        new_password: str,
+        *,
+        keep_session: str | None = None,
+    ) -> None:
+        if not self.get_user(user_id):
+            raise ValueError("User not found")
+        if not self.verify_user_password(user_id, current_password):
+            raise ValueError("Current password is incorrect")
+        if len(new_password) < 8:
+            raise ValueError("Use at least 8 characters")
+        pw_hash = _hash_password(new_password)
+        self.db.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?", (pw_hash, user_id)
+        )
+        if keep_session:
+            self.db.execute(
+                "DELETE FROM sessions WHERE user_id = ? AND id != ?",
+                (user_id, keep_session),
+            )
+        else:
+            self.delete_sessions_for_user(user_id)
+
     def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
         ident = username.strip()
         row = self.db.fetchone("SELECT * FROM users WHERE username = ?", (ident,))

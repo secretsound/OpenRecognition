@@ -206,6 +206,9 @@ class WebhookService:
             "debounce_seconds": row["debounce_seconds"],
             "include_details": bool(_row_get(row, "include_details", 1)),
             "created_at": row["created_at"],
+            "last_success_at": _row_get(row, "last_success_at", None),
+            "last_error": _row_get(row, "last_error", None),
+            "last_status": _row_get(row, "last_status", None),
         }
 
     def list_all(self) -> list[dict]:
@@ -299,16 +302,69 @@ class WebhookService:
             debounce_key = f"{sub['id']}:{label}:{camera}"
             if debounce and not self.debounce.should_fire(debounce_key, sub["debounce_seconds"]):
                 continue
-            asyncio.create_task(self._post(sub["url"], render_webhook_body(sub, event, payload)))
+            asyncio.create_task(
+                self._post(sub["id"], sub["url"], render_webhook_body(sub, event, payload))
+            )
 
-    async def _post(self, url: str, body: dict) -> None:
+    def _record_delivery(
+        self,
+        wid: str,
+        *,
+        ok: bool,
+        status: int | None = None,
+        error: str | None = None,
+    ) -> None:
+        if ok:
+            self.db.execute(
+                """UPDATE webhook_subscriptions
+                   SET last_success_at = ?, last_error = NULL, last_status = ?
+                   WHERE id = ?""",
+                (_now(), status, wid),
+            )
+            return
+        self.db.execute(
+            """UPDATE webhook_subscriptions
+               SET last_error = ?, last_status = ?
+               WHERE id = ?""",
+            (error, status, wid),
+        )
+
+    async def send_test(self, wid: str) -> dict:
+        sub = self.get(wid)
+        if not sub:
+            raise KeyError(wid)
+        body = render_webhook_body(
+            sub,
+            "recognition.match",
+            {
+                "label": "Test",
+                "confidence": 0.99,
+                "enrollment_id": "test",
+                "type": "person",
+                "modality": "image",
+            },
+        )
+        body["test"] = True
+        await self._post(wid, sub["url"], body)
+        updated = self.get(wid)
+        return updated or sub
+
+    async def _post(self, wid: str, url: str, body: dict) -> None:
         try:
             target = validate_outbound_url(url, allow_loopback=True, allow_unresolved=True)
         except UnsafeUrlError as exc:
             logger.warning("Webhook URL blocked (%s): %s", url, exc)
+            self._record_delivery(wid, ok=False, error=str(exc))
             return
         try:
             async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
-                await client.post(target, json=body)
+                response = await client.post(target, json=body)
+            if response.status_code >= 400:
+                error = f"HTTP {response.status_code}"
+                logger.warning("Webhook delivery failed to %s: %s", url, error)
+                self._record_delivery(wid, ok=False, status=response.status_code, error=error)
+                return
+            self._record_delivery(wid, ok=True, status=response.status_code)
         except Exception as e:
             logger.warning("Webhook delivery failed to %s: %s", url, e)
+            self._record_delivery(wid, ok=False, error=str(e))

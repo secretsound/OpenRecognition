@@ -41,6 +41,17 @@ export async function recognizeFile<T>(
   return res.json() as Promise<T>;
 }
 
+export async function recognizeImageUrl(
+  imageUrl: string,
+  params: Record<string, string | number | boolean | undefined>,
+): Promise<RecognizeResponse> {
+  const url = buildRecognizeUrl("/v1/recognize/image/url", params);
+  return api<RecognizeResponse>(url, {
+    method: "POST",
+    json: { url: imageUrl },
+  });
+}
+
 export function createVideoJob(
   file: File,
   params: Record<string, string | number | boolean | undefined>,

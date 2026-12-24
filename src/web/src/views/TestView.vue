@@ -9,6 +9,8 @@ import {
   NSlider,
   NSwitch,
   NAlert,
+  NModal,
+  NInput,
   useMessage,
 } from "naive-ui";
 import type { SelectOption } from "naive-ui";
@@ -20,9 +22,11 @@ import Chip from "@/components/kit/Chip.vue";
 import AudioTestSource from "@/components/AudioTestSource.vue";
 import ImageTestSource from "@/components/ImageTestSource.vue";
 import VideoTestSource from "@/components/VideoTestSource.vue";
-import { createVideoJob, pollJob, recognizeFile } from "@/api/recognize";
+import { createVideoJob, pollJob, recognizeFile, recognizeImageUrl } from "@/api/recognize";
 import { api, apiForm, ApiError } from "@/api/client";
-import type { AppSettingsOut, EnrollmentOut, RecognizeResponse } from "@/types/api";
+import type { AppSettingsOut, EnrollmentOut, EnrollmentType, RecognizeResponse } from "@/types/api";
+import { canWrite } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 import {
   DEFAULT_VIDEO_LIMITS,
   videoModalitiesParam,
@@ -34,11 +38,17 @@ import { pct } from "@/utils/confidence";
 const route = useRoute();
 const router = useRouter();
 const message = useMessage();
+const { role } = useAuth();
 
 const modality = ref<"audio" | "image" | "video">("audio");
 const audioTestFile = ref<File | null>(null);
 const imageTestFile = ref<File | null>(null);
+const imageTestUrl = ref("");
 const videoTestFile = ref<File | null>(null);
+const creatingProfile = ref(false);
+const showCreateProfile = ref(false);
+const createLabel = ref("");
+const createType = ref<EnrollmentType>("person");
 const videoTestSourceRef = ref<InstanceType<typeof VideoTestSource> | null>(null);
 const running = ref(false);
 const listening = ref(false);
@@ -80,6 +90,7 @@ const modalityOptions = [
 watch(modality, (next) => {
   audioTestFile.value = null;
   imageTestFile.value = null;
+  imageTestUrl.value = "";
   videoTestFile.value = null;
   result.value = null;
   if (route.query.modality === next) return;
@@ -97,7 +108,7 @@ watch(
 
 const hasTestInput = computed(() => {
   if (modality.value === "audio") return audioTestFile.value != null || listening.value;
-  if (modality.value === "image") return imageTestFile.value != null;
+  if (modality.value === "image") return imageTestFile.value != null || imageTestUrl.value.trim().length > 0;
   return videoTestFile.value != null;
 });
 
@@ -164,14 +175,15 @@ async function runTest(opts?: { silent?: boolean }) {
   if (modality.value === "audio") file = audioTestFile.value;
   else if (modality.value === "image") file = imageTestFile.value;
   else file = videoTestFile.value;
+  const imageUrl = modality.value === "image" ? imageTestUrl.value.trim() : "";
 
-  if (!file) {
+  if (!file && !imageUrl) {
     if (!opts?.silent) {
       message.warning(
         modality.value === "audio"
           ? "Upload, record, or listen to test"
           : modality.value === "image"
-            ? "Upload or capture an image to test"
+            ? "Upload, capture, or paste an image address to test"
             : "Extract a video clip to test",
       );
     }
@@ -204,13 +216,16 @@ async function runTest(opts?: { silent?: boolean }) {
     const useJob =
       modality.value === "video" && clipSec > DEFAULT_VIDEO_LIMITS.recognize_sync_max_sec;
 
-    if (useJob) {
+    if (useJob && file) {
       jobStatus.value = "Working on a longer clip…";
       lastCurl.value = buildCurl("/v1/jobs", file, params);
       const job = await createVideoJob(file, params);
       jobStatus.value = "Still working…";
       result.value = await pollJob(job.id);
-    } else {
+    } else if (imageUrl && !file) {
+      lastCurl.value = `curl -sS -X POST '/v1/recognize/image/url' -H 'Content-Type: application/json' -d '${JSON.stringify({ url: imageUrl })}'`;
+      result.value = await recognizeImageUrl(imageUrl, params);
+    } else if (file) {
       lastCurl.value = buildCurl(path, file, params);
       result.value = await recognizeFile<RecognizeResponse>(path, file, params);
     }
@@ -234,6 +249,23 @@ function onListenWindow(next: File) {
   void runTest({ silent: true });
 }
 
+async function attachSample(enrollmentId: string, file: File | null, imageUrl: string) {
+  if (file) {
+    const form = new FormData();
+    form.append("files", file);
+    await apiForm<EnrollmentOut>(`/v1/enrollments/${enrollmentId}/samples`, form);
+    return true;
+  }
+  if (imageUrl) {
+    await api<EnrollmentOut>(`/v1/enrollments/${enrollmentId}/samples/url`, {
+      method: "POST",
+      json: { url: imageUrl },
+    });
+    return true;
+  }
+  return false;
+}
+
 async function saveAsSample() {
   const id = enrollmentIdFromQuery.value ?? verdict.value?.entityId;
   const file =
@@ -242,20 +274,76 @@ async function saveAsSample() {
       : modality.value === "image"
         ? imageTestFile.value
         : videoTestFile.value;
-  if (!id || !file) {
+  const imageUrl = modality.value === "image" ? imageTestUrl.value.trim() : "";
+  if (!id || (!file && !imageUrl)) {
     message.warning("Open Recognize from a profile to save a sample, or match someone first.");
     return;
   }
   savingSample.value = true;
   try {
-    const form = new FormData();
-    form.append("files", file);
-    await apiForm<EnrollmentOut>(`/v1/enrollments/${id}/samples`, form);
+    await attachSample(id, file, imageUrl);
     message.success("Saved as a sample");
   } catch (e) {
     message.error(e instanceof ApiError ? e.message : "Could not save the sample");
   } finally {
     savingSample.value = false;
+  }
+}
+
+const canCreateFromResult = computed(() => {
+  if (!canWrite(role.value) || !verdict.value) return false;
+  return verdict.value.kind === "unknown" || verdict.value.kind === "empty";
+});
+
+function currentSampleFile(): File | null {
+  if (modality.value === "audio") return audioTestFile.value;
+  if (modality.value === "image") return imageTestFile.value;
+  return videoTestFile.value;
+}
+
+function openCreateProfile() {
+  createLabel.value = "";
+  createType.value = modality.value === "audio" ? "person" : modality.value === "video" ? "person" : "person";
+  showCreateProfile.value = true;
+}
+
+async function createProfileFromResult() {
+  const label = createLabel.value.trim();
+  if (!label) {
+    message.warning("A name is required");
+    return;
+  }
+  creatingProfile.value = true;
+  try {
+    const file = currentSampleFile();
+    const imageUrl = modality.value === "image" ? imageTestUrl.value.trim() : "";
+    const form = new FormData();
+    form.append("type", createType.value);
+    form.append("label", label);
+    form.append("enabled", "true");
+    if (file) form.append("files", file);
+    const created = await apiForm<EnrollmentOut>("/v1/enrollments", form);
+    let attached = Boolean(file);
+    if (!attached && imageUrl) {
+      try {
+        await attachSample(created.id, null, imageUrl);
+        attached = true;
+      } catch (e) {
+        message.warning(
+          e instanceof ApiError
+            ? `${created.label} was created, but the photo could not be saved: ${e.message}`
+            : `${created.label} was created. Add a sample next.`,
+        );
+      }
+    }
+    showCreateProfile.value = false;
+    if (attached) message.success(`${created.label} is ready`);
+    else if (!imageUrl) message.success(`${created.label} was created. Add a sample next.`);
+    void router.push(`/enrollments/${created.id}`);
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : "Could not create this profile");
+  } finally {
+    creatingProfile.value = false;
   }
 }
 
@@ -310,7 +398,7 @@ onMounted(() => {
           @window="onListenWindow"
           @listening="listening = $event"
         />
-        <ImageTestSource v-else-if="modality === 'image'" v-model="imageTestFile" />
+        <ImageTestSource v-else-if="modality === 'image'" v-model="imageTestFile" v-model:url="imageTestUrl" />
         <VideoTestSource v-else ref="videoTestSourceRef" v-model="videoTestFile" />
 
         <div class="run-row">
@@ -389,6 +477,14 @@ onMounted(() => {
               >
                 Save this as a sample
               </NButton>
+              <NButton
+                v-if="canCreateFromResult"
+                text
+                type="primary"
+                @click="openCreateProfile"
+              >
+                Create a profile from this
+              </NButton>
               <NButton v-if="lastCurl" text @click="copyCurl">Copy as curl</NButton>
             </div>
           </article>
@@ -450,6 +546,39 @@ onMounted(() => {
           : `This does not match ${expectedLabel}. Try another clip, or add a sample and run it again.`
       }}
     </NAlert>
+
+    <NModal
+      v-model:show="showCreateProfile"
+      preset="card"
+      title="Create a profile from this"
+      class="or-modal"
+      :mask-closable="!creatingProfile"
+    >
+      <NForm label-placement="top">
+        <NFormItem label="Name">
+          <NInput v-model:value="createLabel" placeholder="Ada" />
+        </NFormItem>
+        <NFormItem label="Type">
+          <NSelect
+            v-model:value="createType"
+            :options="[
+              { label: 'Person', value: 'person' },
+              { label: 'Pet', value: 'pet' },
+              { label: 'Object', value: 'object' },
+              { label: 'Sound', value: 'sound' },
+            ]"
+          />
+        </NFormItem>
+      </NForm>
+      <template #footer>
+        <div class="or-modal-footer">
+          <NButton @click="showCreateProfile = false">Cancel</NButton>
+          <NButton type="primary" :loading="creatingProfile" @click="createProfileFromResult">
+            Create
+          </NButton>
+        </div>
+      </template>
+    </NModal>
   </div>
 </template>
 

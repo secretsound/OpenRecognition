@@ -22,9 +22,12 @@ import { ApiError } from "@/api/client";
 import ContentSkeleton from "@/components/kit/ContentSkeleton.vue";
 import StickySaveBar from "@/components/kit/StickySaveBar.vue";
 import { useUnsavedGuard } from "@/composables/useUnsaved";
+import { canAdmin } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 import "./integration-panel.css";
 
 const CUSTOM = "__custom__";
+const { role } = useAuth();
 
 type PanelAlert = {
   id: string;
@@ -151,7 +154,7 @@ const transcriptExample = computed(() => {
 const haConnectHost = computed(() => {
   const advertised = draft.value.advertise_host.trim();
   if (advertised) return advertised;
-  return server.value?.discovery?.detected_host || "this-computer";
+  return server.value?.discovery?.detected_host || "";
 });
 
 const upstreamOptions = computed(() => {
@@ -248,14 +251,18 @@ const panelAlerts = computed((): PanelAlert[] => {
       type: "warning",
       title: "Home Assistant will not find this server automatically",
       summary: "This server is running in a container, so other devices may not see it on their own.",
-      details: `In Home Assistant, add Wyoming Protocol with host ${haConnectHost.value} and port ${listenPort.value}. Publish that port on Docker if needed.`,
+      details: haConnectHost.value
+        ? `In Home Assistant, add Wyoming Protocol with host ${haConnectHost.value} and port ${listenPort.value}. Publish that port on Docker if needed.`
+        : `In Home Assistant, add Wyoming Protocol with this computer’s LAN address and port ${listenPort.value}. Publish that port on Docker if needed.`,
     });
   } else if (draft.value.enabled && draft.value.zeroconf_enabled && !s.zeroconf_registered) {
     out.push({
       id: "mdns",
       type: "info",
       title: "This server is not showing up on the network yet",
-      summary: `Add it in Home Assistant with host ${haConnectHost.value} and port ${listenPort.value}, or set the address to announce below.`,
+      summary: haConnectHost.value
+        ? `Add it in Home Assistant with host ${haConnectHost.value} and port ${listenPort.value}, or set the address to announce below.`
+        : `Add it in Home Assistant with this computer’s LAN address and port ${listenPort.value}, or set the address to announce below.`,
     });
   }
   return out;
@@ -476,7 +483,7 @@ onMounted(async () => {
             }}
           </NTag>
           <NTag v-else round :bordered="false">Off</NTag>
-          <NSwitch v-model:value="draft.enabled" />
+          <NSwitch v-model:value="draft.enabled" :disabled="!canAdmin(role)" />
         </div>
       </div>
 
@@ -503,8 +510,13 @@ onMounted(async () => {
         <div class="wy-ha-card">
           <div class="wy-ha-row">
             <span class="conn-field__label">Host</span>
-            <code>{{ haConnectHost }}</code>
-            <NButton size="small" quaternary @click="copyText(haConnectHost, 'host')">
+            <code>{{ haConnectHost || "Set this computer’s LAN address" }}</code>
+            <NButton
+              size="small"
+              quaternary
+              :disabled="!haConnectHost"
+              @click="copyText(haConnectHost, 'host')"
+            >
               <template #icon>
                 <NIcon :component="CopyOutline" />
               </template>
@@ -764,7 +776,13 @@ onMounted(async () => {
         <p v-if="haTestResult" class="conn-field__hint">{{ haTestResult.message }}</p>
       </section>
 
-      <StickySaveBar :dirty="dirty" :saving="saving" @save="save" @discard="resetDraft" />
+      <StickySaveBar
+        v-if="canAdmin(role)"
+        :dirty="dirty"
+        :saving="saving"
+        @save="save"
+        @discard="resetDraft"
+      />
     </template>
   </div>
 </template>

@@ -7,9 +7,12 @@ import WebhooksPanel from "@/components/integrations/WebhooksPanel.vue";
 import MqttPanel from "@/components/integrations/MqttPanel.vue";
 import WyomingPanel from "@/components/integrations/WyomingPanel.vue";
 import McpPanel from "@/components/integrations/McpPanel.vue";
+import { canAdmin } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 
 const route = useRoute();
 const router = useRouter();
+const { role } = useAuth();
 
 const cards = [
   {
@@ -66,6 +69,7 @@ watch(
     />
 
     <p class="or-muted">{{ cards.find((c) => c.id === activeTab)?.sentence }}</p>
+    <p v-if="!canAdmin(role)" class="or-muted">Only an admin can change these connections.</p>
     <SegmentedControl
       v-model="activeTab"
       aria-label="Connections"

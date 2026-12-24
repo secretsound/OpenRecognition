@@ -20,6 +20,8 @@ import ContentSkeleton from "@/components/kit/ContentSkeleton.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import LogDetailModal from "@/components/LogDetailModal.vue";
 import TimeAgo from "@/components/kit/TimeAgo.vue";
+import DataList from "@/components/kit/DataList.vue";
+import Chip from "@/components/kit/Chip.vue";
 import { formatLogMedia } from "@/utils/logEvent";
 import {
   collapseActivityRows,
@@ -371,26 +373,40 @@ onMounted(load);
         <NIcon :size="48" depth="3"><DocumentTextOutline /></NIcon>
       </template>
     </EmptyState>
-    <div v-else class="or-table-wrap logs-table">
-      <NDataTable
-        :columns="columns"
-        :data="groups"
-        :loading="loading && !loadingMore"
-        :bordered="false"
-        flex-height
-        virtual-scroll
-        :header-height="44"
-        :min-row-height="48"
-        :scroll-x="980"
-        size="medium"
-        :row-key="(row: ActivityGroup) => row.id"
-        :row-props="(row: ActivityGroup) => ({
-          style: 'cursor: pointer',
-          onClick: () => openDetail(row),
-        })"
-        @scroll="onTableScroll"
-      />
-    </div>
+    <DataList v-else class="logs-table" :items="groups" :get-key="(row) => row.id">
+      <template #table>
+        <div class="or-table-wrap logs-table">
+          <NDataTable
+            :columns="columns"
+            :data="groups"
+            :loading="loading && !loadingMore"
+            :bordered="false"
+            flex-height
+            virtual-scroll
+            :header-height="44"
+            :min-row-height="48"
+            :scroll-x="980"
+            size="medium"
+            :row-key="(row: ActivityGroup) => row.id"
+            :row-props="(row: ActivityGroup) => ({
+              style: 'cursor: pointer',
+              onClick: () => openDetail(row),
+            })"
+            @scroll="onTableScroll"
+          />
+        </div>
+      </template>
+      <template #card="{ item }">
+        <button type="button" class="or-list-card" @click="openDetail(item)">
+          <span class="or-list-card__title">{{ groupLabel(item.logs) }}</span>
+          <span class="or-list-card__meta">
+            <Chip>{{ groupEvent(item.logs).label }}</Chip>
+            <span>{{ groupBlurb(item.logs) }}</span>
+            <TimeAgo v-if="newestLog(item.logs)" :value="newestLog(item.logs)!.created_at" />
+          </span>
+        </button>
+      </template>
+    </DataList>
     <LogDetailModal v-model:show="showDetail" :logs="selectedLogs" />
   </div>
 </template>
@@ -408,6 +424,10 @@ onMounted(load);
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.logs-table :deep(.or-datalist__cards) {
+  overflow: auto;
 }
 
 .logs-table :deep(.n-data-table) {

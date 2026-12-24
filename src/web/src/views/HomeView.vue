@@ -15,7 +15,7 @@ import StatusPill from "@/components/StatusPill.vue";
 import TypeTag from "@/components/TypeTag.vue";
 import { spokenText } from "@/utils/activityStory";
 import { verdictFromLog } from "@/utils/verdict";
-import { canWrite } from "@/utils/roles";
+import { canAdmin, canWrite } from "@/utils/roles";
 import { useAuth } from "@/composables/useAuth";
 import { useEventStream } from "@/composables/useEventStream";
 
@@ -30,6 +30,10 @@ const readyCount = ref(0);
 const modelsReady = ref(false);
 const models = ref<Record<string, string>>({});
 const wyomingOn = ref(false);
+const wyomingAvailable = ref(false);
+const wyomingListenError = ref<string | null>(null);
+const webhookCount = ref(0);
+const webhookErrorCount = ref(0);
 const hasRecognition = ref(false);
 const lastSeen = ref<PresenceEntry | null>(null);
 
@@ -49,26 +53,50 @@ const setup = computed(() => {
   const hasModels = modelsReady.value || Object.keys(models.value).length > 0;
   const hasProfile = enrollments.value.length > 0;
   const hasTest = hasRecognition.value;
-  return [
-    {
+  const steps = [];
+  if (canAdmin(role.value)) {
+    steps.push({
       id: "models",
       title: "Download models for this machine",
       done: hasModels,
       to: "/models",
-    },
-    {
+    });
+  }
+  if (canWrite(role.value)) {
+    steps.push({
       id: "profile",
       title: "Add your first profile",
       done: hasProfile,
       to: "/enrollments/new",
-    },
-    {
-      id: "recognize",
-      title: "Recognize something",
-      done: hasTest,
-      to: "/test",
-    },
-  ];
+    });
+  }
+  steps.push({
+    id: "recognize",
+    title: "Recognize something",
+    done: hasTest,
+    to: "/test",
+  });
+  return steps;
+});
+
+const setupLead = computed(() => {
+  const n = setup.value.length;
+  if (n === 1) return "One step. Recognize something to see how matching works.";
+  if (n === 2) return "Two steps. Each one unlocks the next thing this server is good at.";
+  return "Three steps. Each one unlocks the next thing this server is good at.";
+});
+
+const haLabel = computed(() => {
+  if (wyomingListenError.value || webhookErrorCount.value) return "Needs a look";
+  if (wyomingOn.value && webhookCount.value) return "On";
+  if (wyomingOn.value) return wyomingAvailable.value ? "Wyoming on" : "Wyoming starting";
+  if (webhookCount.value) return "Webhook set";
+  return "Off";
+});
+
+const haTarget = computed(() => {
+  if (webhookErrorCount.value && !wyomingOn.value) return "/integrations/webhooks";
+  return "/integrations/wyoming";
 });
 
 const setupOpen = computed(() => !setupDismissed.value && setup.value.some((s) => !s.done));
@@ -111,6 +139,10 @@ function applyOverview(data: ConsoleOverviewOut) {
   modelsReady.value = data.models_ready;
   models.value = data.models;
   wyomingOn.value = data.wyoming_enabled;
+  wyomingAvailable.value = Boolean(data.wyoming_available);
+  wyomingListenError.value = data.wyoming_listen_error ?? null;
+  webhookCount.value = data.webhook_count;
+  webhookErrorCount.value = data.webhook_error_count ?? 0;
   hasRecognition.value = data.has_recognition;
 }
 
@@ -184,7 +216,7 @@ onMounted(load);
           <div>
             <h2 class="or-heading">Get started</h2>
             <p class="or-muted or-small" style="margin-top: 6px">
-              Three steps. Each one unlocks the next thing this server is good at.
+              {{ setupLead }}
             </p>
           </div>
           <NButton
@@ -214,13 +246,18 @@ onMounted(load);
       </section>
 
       <div class="status-strip">
-        <button type="button" class="status-tile" @click="router.push('/models')">
+        <button
+          type="button"
+          class="status-tile"
+          :class="{ 'is-static': !canAdmin(role) }"
+          @click="canAdmin(role) && router.push('/models')"
+        >
           <span class="or-caps">Models</span>
           <strong>{{ modelsReady || Object.keys(models).length ? "Ready" : "Not downloaded" }}</strong>
         </button>
-        <button type="button" class="status-tile" @click="router.push('/integrations/wyoming')">
+        <button type="button" class="status-tile" @click="router.push(haTarget)">
           <span class="or-caps">Home Assistant</span>
-          <strong>{{ wyomingOn ? "Connected" : "Off" }}</strong>
+          <strong>{{ haLabel }}</strong>
         </button>
         <button type="button" class="status-tile" @click="router.push('/enrollments')">
           <span class="or-caps">Library</span>
@@ -242,8 +279,12 @@ onMounted(load);
       <section v-if="enrollments.length === 0">
         <EmptyState
           title="Nothing enrolled yet"
-          description="Add a person, pet, object, or sound. You can recognize them after the first samples are in."
-          action-label="Add"
+          :description="
+            canWrite(role)
+              ? 'Add a person, pet, object, or sound. You can recognize them after the first samples are in.'
+              : 'An operator or admin can add people, pets, objects, and sounds here.'
+          "
+          :action-label="canWrite(role) ? 'Add' : undefined"
           @action="router.push('/enrollments/new')"
         />
       </section>
@@ -360,6 +401,14 @@ onMounted(load);
 
 .status-tile:hover {
   border-color: var(--or-accent);
+}
+
+.status-tile.is-static {
+  cursor: default;
+}
+
+.status-tile.is-static:hover {
+  border-color: var(--or-line);
 }
 
 .status-tile strong {

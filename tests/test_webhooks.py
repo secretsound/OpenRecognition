@@ -23,6 +23,27 @@ def test_webhook_subscription(client, auth_headers):
     client.delete(f"/v1/webhooks/subscriptions/{wid}", headers=auth_headers)
 
 
+def test_webhook_test_records_failure(client, auth_headers):
+    created = client.post(
+        "/v1/integrations/webhooks",
+        headers=auth_headers,
+        json={
+            "url": "http://127.0.0.1:9/hook",
+            "events": ["recognition.match"],
+            "debounce_seconds": 0,
+            "filters": {},
+        },
+    )
+    assert created.status_code == 200
+    wid = created.json()["id"]
+    tested = client.post(f"/v1/integrations/webhooks/{wid}/test", headers=auth_headers)
+    assert tested.status_code == 200
+    body = tested.json()
+    assert body["last_error"]
+    assert body["last_success_at"] is None
+    client.delete(f"/v1/integrations/webhooks/{wid}", headers=auth_headers)
+
+
 def test_webhook_patch_templates(client, auth_headers):
     created = client.post(
         "/v1/integrations/webhooks",

@@ -4,9 +4,13 @@ import io
 import json
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile  # noqa: F401
 from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel
+from starlette.datastructures import Headers
 
 from openrecognition.api.deps import (
     get_auth,
@@ -31,9 +35,17 @@ from openrecognition.models.schemas import (
     SampleOut,
     SamplePreviewOut,
 )
+from openrecognition.outbound import UnsafeUrlError, fetch_bounded
 from openrecognition.pipelines.video import process_video_enrollment
 
 router = APIRouter(prefix="/v1/enrollments", tags=["enrollments"])
+
+_IMAGE_URL_MAX_BYTES = 20 * 1024 * 1024
+
+
+class ImageUrlBody(BaseModel):
+    url: str
+
 
 _AUDIO_TYPES = frozenset(
     {
@@ -341,6 +353,33 @@ async def _process_media(
             )
     quality = state.gallery.evaluate_enrollment(enrollment_id)
     return quality, dup_warning
+
+
+def _filename_from_url(url: str) -> str:
+    name = Path(urlparse(url).path).name
+    return name or "snapshot.jpg"
+
+
+def _upload_from_bytes(data: bytes, filename: str, content_type: str | None = None) -> UploadFile:
+    headers = Headers({"content-type": content_type} if content_type else {})
+    return UploadFile(file=io.BytesIO(data), filename=filename, headers=headers)
+
+
+async def _fetch_image_url(url: str) -> bytes:
+    try:
+        data = await fetch_bounded(url, max_bytes=_IMAGE_URL_MAX_BYTES)
+    except UnsafeUrlError as exc:
+        raise bad_request("UNSAFE_URL", str(exc)) from exc
+    except httpx.HTTPStatusError as exc:
+        raise bad_request(
+            "FETCH_FAILED",
+            f"Image URL returned HTTP {exc.response.status_code}",
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise bad_request("FETCH_FAILED", "Could not fetch the image URL") from exc
+    if not data:
+        raise bad_request("INVALID_MEDIA", "The image URL returned an empty file")
+    return data
 
 
 @router.post("", response_model=EnrollmentOut)
@@ -690,6 +729,42 @@ async def preview_sample(
     if kind == "image":
         return _preview_image(state, enrollment_id, en["type"], data)
     raise bad_request("INVALID_MEDIA", "Preview supports audio or photo takes.")
+
+
+@router.post("/{enrollment_id}/samples/url", response_model=EnrollmentOut)
+async def add_sample_from_url(
+    enrollment_id: str,
+    body: ImageUrlBody,
+    state: AppState = Depends(get_state),
+    auth=Depends(get_auth),
+):
+    require_enrollment_right(state, auth, enrollment_id, "add_samples")
+    en = state.gallery.get_enrollment(enrollment_id)
+    if not en:
+        raise not_found("Enrollment not found")
+    data = await _fetch_image_url(body.url)
+    filename = _filename_from_url(body.url)
+    quality, dup = await _process_media(
+        state,
+        enrollment_id,
+        en["type"],
+        [_upload_from_bytes(data, filename)],
+        default_source="url",
+    )
+    en_out = state.gallery.get_enrollment(enrollment_id)
+    _log_enrollment(
+        state,
+        "enrollment.samples_added",
+        en_out,
+        auth=auth,
+        summary="Added 1 sample from a web address",
+    )
+    return _to_out(
+        en_out,
+        quality,
+        dup,
+        last_seen=state.gallery.last_seen_at(enrollment_id),
+    )
 
 
 @router.post("/{enrollment_id}/samples", response_model=EnrollmentOut)

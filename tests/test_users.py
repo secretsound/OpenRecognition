@@ -24,16 +24,56 @@ def test_users_crud(client, auth_headers):
     assert r4.status_code == 204
 
 
+def test_change_own_password(client, auth_headers):
+    created = client.post(
+        "/v1/auth/users",
+        headers=auth_headers,
+        json={"username": "selfpass", "password": "secret123", "role": "operator"},
+    )
+    assert created.status_code == 200
+
+    signed_in = client.post(
+        "/v1/auth/login",
+        json={"username": "selfpass", "password": "secret123"},
+    )
+    assert signed_in.status_code == 200
+    client.cookies.update(signed_in.cookies)
+
+    short = client.post(
+        "/v1/auth/me/password",
+        json={"current_password": "secret123", "new_password": "short"},
+    )
+    assert short.status_code == 422
+
+    changed = client.post(
+        "/v1/auth/me/password",
+        json={"current_password": "secret123", "new_password": "secret456"},
+    )
+    assert changed.status_code == 200
+    client.cookies.clear()
+
+    old = client.post(
+        "/v1/auth/login",
+        json={"username": "selfpass", "password": "secret123"},
+    )
+    assert old.status_code == 401
+    new = client.post(
+        "/v1/auth/login",
+        json={"username": "selfpass", "password": "secret456"},
+    )
+    assert new.status_code == 200
+
+
 def test_cannot_duplicate_username(client, auth_headers):
     client.post(
         "/v1/auth/users",
         headers=auth_headers,
-        json={"username": "dupuser", "password": "x", "role": "viewer"},
+        json={"username": "dupuser", "password": "secret123", "role": "viewer"},
     )
     r = client.post(
         "/v1/auth/users",
         headers=auth_headers,
-        json={"username": "dupuser", "password": "y", "role": "viewer"},
+        json={"username": "dupuser", "password": "secret456", "role": "viewer"},
     )
     assert r.status_code == 400
 

@@ -16,6 +16,8 @@ import ContentSkeleton from "@/components/kit/ContentSkeleton.vue";
 import SegmentedControl from "@/components/kit/SegmentedControl.vue";
 import StickySaveBar from "@/components/kit/StickySaveBar.vue";
 import { useUnsavedGuard } from "@/composables/useUnsaved";
+import { canAdmin } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 import "./integration-panel.css";
 
 type Qos = "0" | "1" | "2";
@@ -35,6 +37,7 @@ type Draft = {
 };
 
 const message = useMessage();
+const { role } = useAuth();
 const loading = ref(true);
 const saving = ref(false);
 const testing = ref(false);
@@ -229,7 +232,7 @@ onMounted(load);
         </div>
         <div class="conn-status__aside">
           <NTag round :bordered="false" :type="status.type">{{ status.label }}</NTag>
-          <NSwitch v-model:value="draft.enabled" />
+          <NSwitch v-model:value="draft.enabled" :disabled="!canAdmin(role)" />
         </div>
       </div>
 
@@ -386,7 +389,13 @@ onMounted(load);
         :bordered="false"
       />
 
-      <StickySaveBar :dirty="dirty" :saving="saving" @save="save" @discard="resetDraft" />
+      <StickySaveBar
+        v-if="canAdmin(role)"
+        :dirty="dirty"
+        :saving="saving"
+        @save="save"
+        @discard="resetDraft"
+      />
     </template>
   </div>
 </template>

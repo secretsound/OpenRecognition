@@ -24,6 +24,8 @@ import DataList from "@/components/kit/DataList.vue";
 import Chip from "@/components/kit/Chip.vue";
 import TimeAgo from "@/components/kit/TimeAgo.vue";
 import { ApiError } from "@/api/client";
+import { canAdmin } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 import {
   WEBHOOK_DEFAULT_MESSAGE,
   WEBHOOK_DEFAULT_TITLE,
@@ -57,7 +59,9 @@ const emptyForm = (): WebhookForm => ({
 });
 
 const message = useMessage();
+const { role } = useAuth();
 const loading = ref(true);
+const testingId = ref<string | null>(null);
 const rows = ref<WebhookSubscriptionOut[]>([]);
 const showEditor = ref(false);
 const saving = ref(false);
@@ -162,6 +166,18 @@ const columns: DataTableColumns<WebhookSubscriptionOut> = [
     },
   },
   {
+    title: "Last delivery",
+    key: "last_success_at",
+    minWidth: 160,
+    render(row) {
+      if (row.last_error) {
+        return h("span", { class: "wh-error" }, row.last_error);
+      }
+      if (row.last_success_at) return h(TimeAgo, { value: row.last_success_at });
+      return h("span", { class: "or-muted" }, "Not sent yet");
+    },
+  },
+  {
     title: "Added",
     key: "created_at",
     width: 120,
@@ -251,6 +267,30 @@ async function save() {
   }
 }
 
+function sendCurrentTest() {
+  const row = rows.value.find((item) => item.id === editingId.value);
+  if (row) void sendTest(row);
+}
+
+async function sendTest(row: WebhookSubscriptionOut) {
+  testingId.value = row.id;
+  try {
+    const updated = await api<WebhookSubscriptionOut>(`/v1/integrations/webhooks/${row.id}/test`, {
+      method: "POST",
+    });
+    rows.value = rows.value.map((item) => (item.id === updated.id ? updated : item));
+    if (updated.last_error) {
+      message.error(updated.last_error);
+    } else {
+      message.success("Test message sent");
+    }
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : "Could not send a test");
+  } finally {
+    testingId.value = null;
+  }
+}
+
 async function remove() {
   if (!editingId.value) return;
   try {
@@ -273,7 +313,7 @@ onMounted(load);
         Send a JSON message when someone is recognized. Write a title and body with
         variables from the event, then click a row to change it later.
       </p>
-      <NButton v-if="rows.length" type="primary" @click="openCreate">
+      <NButton v-if="canAdmin(role) && rows.length" type="primary" @click="openCreate">
         <template #icon>
           <NIcon><AddOutline /></NIcon>
         </template>
@@ -287,7 +327,7 @@ onMounted(load);
       title="No webhooks yet"
       description="Point Home Assistant, Node-RED, or any web address at your recognition events."
       :icon="LinkOutline"
-      action-label="Add webhook"
+      :action-label="canAdmin(role) ? 'Add webhook' : undefined"
       @action="openCreate"
     />
     <template v-else>
@@ -311,6 +351,9 @@ onMounted(load);
             <span class="or-list-card__meta">
               <Chip v-for="event in item.events" :key="event">{{ webhookEventLabel(event) }}</Chip>
               <span>Waits {{ item.debounce_seconds }}s</span>
+            <span v-if="item.last_error" class="wh-error">{{ item.last_error }}</span>
+            <TimeAgo v-else-if="item.last_success_at" :value="item.last_success_at" />
+            <span v-else>Not sent yet</span>
             </span>
           </div>
         </template>
@@ -419,15 +462,22 @@ onMounted(load);
       </NForm>
       <template #footer>
         <div class="or-modal-footer" :class="{ 'or-modal-footer--split': isEditing }">
-          <NPopconfirm v-if="isEditing" @positive-click="remove">
+          <NPopconfirm v-if="isEditing && canAdmin(role)" @positive-click="remove">
             <template #trigger>
               <NButton type="error" secondary>Remove</NButton>
             </template>
             Remove this webhook?
           </NPopconfirm>
           <div class="or-modal-footer__actions">
+            <NButton
+              v-if="isEditing && canAdmin(role)"
+              :loading="testingId === editingId"
+              @click="sendCurrentTest"
+            >
+              Send test
+            </NButton>
             <NButton @click="showEditor = false">Cancel</NButton>
-            <NButton type="primary" :loading="saving" @click="save">
+            <NButton v-if="canAdmin(role)" type="primary" :loading="saving" @click="save">
               {{ isEditing ? "Save" : "Add" }}
             </NButton>
           </div>

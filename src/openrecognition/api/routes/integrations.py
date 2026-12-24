@@ -191,3 +191,16 @@ def delete_webhook(
 ):
     if not state.webhooks.delete(subscription_id):
         raise not_found("Webhook subscription not found")
+
+
+@router.post("/webhooks/{subscription_id}/test", response_model=WebhookSubscriptionOut)
+async def test_webhook(
+    subscription_id: str,
+    state: AppState = Depends(get_state),
+    _auth=Depends(require_scope("admin")),
+):
+    try:
+        sub = await state.webhooks.send_test(subscription_id)
+    except KeyError:
+        raise not_found("Webhook subscription not found")
+    return WebhookSubscriptionOut(**sub)

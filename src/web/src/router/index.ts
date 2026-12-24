@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { api, ApiError, setUnauthorizedHandler } from "@/api/client";
 import { useAuth } from "@/composables/useAuth";
+import { canAdmin, canWrite } from "@/utils/roles";
 import { safeAppPath } from "@/utils/safeRedirect";
 import AppLayout from "@/layouts/AppLayout.vue";
 
@@ -12,6 +13,8 @@ import type { AppBreadcrumb } from "@/composables/useBreadcrumbTail";
 declare module "vue-router" {
   interface RouteMeta {
     public?: boolean;
+    admin?: boolean;
+    write?: boolean;
     /** Shown in the app header when there are two or more segments. */
     breadcrumbs?: AppBreadcrumb[];
     /** Header back button target; defaults to first breadcrumb `to` when depth ≥ 2. */
@@ -49,6 +52,7 @@ const router = createRouter({
           name: "enroll-new",
           component: () => import("@/views/EnrollView.vue"),
           meta: {
+            write: true,
             breadcrumbs: [
               { label: "Library", to: "/enrollments" },
               { label: "New" },
@@ -94,19 +98,20 @@ const router = createRouter({
           path: "users",
           name: "users",
           component: () => import("@/views/UsersView.vue"),
-          meta: { breadcrumbs: [{ label: "Users" }] },
+          meta: { admin: true, breadcrumbs: [{ label: "Users" }] },
         },
         {
           path: "groups",
           name: "groups",
           component: () => import("@/views/GroupsView.vue"),
-          meta: { breadcrumbs: [{ label: "Groups" }] },
+          meta: { admin: true, breadcrumbs: [{ label: "Groups" }] },
         },
         {
           path: "groups/:id",
           name: "group-detail",
           component: () => import("@/views/GroupDetailView.vue"),
           meta: {
+            admin: true,
             breadcrumbs: [
               { label: "Groups", to: "/groups" },
               { label: "Detail" },
@@ -117,7 +122,7 @@ const router = createRouter({
           path: "keys",
           name: "keys",
           component: () => import("@/views/ApiKeysView.vue"),
-          meta: { breadcrumbs: [{ label: "API keys" }] },
+          meta: { admin: true, breadcrumbs: [{ label: "API keys" }] },
         },
         {
           path: "integrations/:tab?",
@@ -136,13 +141,13 @@ const router = createRouter({
           path: "models",
           name: "models",
           component: () => import("@/views/ModelsView.vue"),
-          meta: { breadcrumbs: [{ label: "Models" }] },
+          meta: { admin: true, breadcrumbs: [{ label: "Models" }] },
         },
         {
           path: "settings",
           name: "settings",
           component: () => import("@/views/SettingsView.vue"),
-          meta: { breadcrumbs: [{ label: "Settings" }] },
+          meta: { admin: true, breadcrumbs: [{ label: "Settings" }] },
         },
       ],
     },
@@ -171,7 +176,7 @@ setUnauthorizedHandler(() => {
 router.beforeEach(async (to) => {
   if (to.meta.public) return true;
 
-  const { username, setSession, refreshMe } = useAuth();
+  const { username, role, setSession, refreshMe } = useAuth();
   const storedUser = sessionStorage.getItem(USER_KEY);
   const storedRole = sessionStorage.getItem(ROLE_KEY);
   if (!username.value && storedUser && storedRole) {
@@ -180,9 +185,9 @@ router.beforeEach(async (to) => {
 
   try {
     await api("/v1/capabilities", { skipAuthRedirect: true });
-    if (username.value || storedUser) {
-      await refreshMe();
-    }
+    await refreshMe();
+    if (to.meta.admin && !canAdmin(role.value)) return { name: "home" };
+    if (to.meta.write && !canWrite(role.value)) return { name: "enrollments" };
     return true;
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) {

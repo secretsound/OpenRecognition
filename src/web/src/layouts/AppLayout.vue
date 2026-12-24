@@ -39,7 +39,9 @@ import { provideBreadcrumbTail } from "@/composables/useBreadcrumbTail";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useConditions } from "@/composables/useConditions";
 import type { CapabilitiesOut } from "@/types/api";
-import { canAdmin } from "@/utils/roles";
+import { canAdmin, canWrite } from "@/utils/roles";
+import { useEventStreamStatus } from "@/composables/useEventStream";
+import ChangePasswordModal from "@/components/ChangePasswordModal.vue";
 import { crumbLabel, roleLabel, t } from "@/i18n";
 import LogoMark from "@/components/LogoMark.vue";
 import CommandPalette from "@/components/kit/CommandPalette.vue";
@@ -54,7 +56,9 @@ const { collapsed, setCollapsed, restoreDesktopPreference } = useSiderCollapsed(
 const { isMobile } = useBreakpoint();
 const capabilities = ref<CapabilitiesOut | null>(null);
 const { items: conditions } = useConditions(capabilities);
+const { dropped: eventsDropped } = useEventStreamStatus();
 const dismissed = ref<string[]>([]);
+const passwordOpen = ref(false);
 const paletteOpen = ref(false);
 const moreOpen = ref(false);
 const { tail: breadcrumbTail, override: breadcrumbOverride } = provideBreadcrumbTail();
@@ -72,14 +76,16 @@ const menuOptions = computed<MenuOption[]>(() => {
   ];
   const setup: MenuOption[] = [
     { label: t("nav.connections"), key: "/integrations", icon: menuIcon(LinkOutline) },
-    { label: t("nav.users"), key: "/users", icon: menuIcon(PeopleCircleOutline) },
-    { label: t("nav.apiKeys"), key: "/keys", icon: menuIcon(KeyOutline) },
   ];
   if (canAdmin(role.value)) {
-    setup.splice(2, 0, { label: t("nav.groups"), key: "/groups", icon: menuIcon(AlbumsOutline) });
-    setup.push({ label: t("nav.models"), key: "/models", icon: menuIcon(HardwareChipOutline) });
+    setup.push(
+      { label: t("nav.users"), key: "/users", icon: menuIcon(PeopleCircleOutline) },
+      { label: t("nav.groups"), key: "/groups", icon: menuIcon(AlbumsOutline) },
+      { label: t("nav.apiKeys"), key: "/keys", icon: menuIcon(KeyOutline) },
+      { label: t("nav.models"), key: "/models", icon: menuIcon(HardwareChipOutline) },
+      { label: t("nav.settings"), key: "/settings", icon: menuIcon(SettingsOutline) },
+    );
   }
-  setup.push({ label: t("nav.settings"), key: "/settings", icon: menuIcon(SettingsOutline) });
 
   if (collapsed.value) return [...use, ...setup];
   return [
@@ -130,13 +136,23 @@ const headerBackTo = computed(() => {
   return crumbs[0].to ?? null;
 });
 
-const visibleConditions = computed(() =>
-  conditions.value.filter((c) => !dismissed.value.includes(c.id)),
-);
+const visibleConditions = computed(() => {
+  const list = conditions.value.filter((c) => !dismissed.value.includes(c.id));
+  if (eventsDropped.value) {
+    list.unshift({
+      id: "events",
+      tone: "warning",
+      title: "Live activity is paused",
+      detail: "The console lost the event stream. It will reconnect on its own.",
+    });
+  }
+  return list;
+});
 
 const themeActionLabel = computed(() => (isDark.value ? t("theme.useLight") : t("theme.useDark")));
 
 const userOptions = computed(() => [
+  { label: t("nav.changePassword"), key: "password" },
   { label: t("nav.docs"), key: "docs" },
   { type: "divider", key: "d2" },
   {
@@ -166,6 +182,10 @@ async function handleUserAction(key: string) {
   }
   if (key === "docs") {
     window.open("/docs", "_blank", "noopener");
+    return;
+  }
+  if (key === "password") {
+    passwordOpen.value = true;
   }
 }
 
@@ -173,7 +193,7 @@ function onHotkey(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null;
   const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
   if (typing) return;
-  if (e.key === "n") void router.push("/enrollments/new");
+  if (e.key === "n" && canWrite(role.value)) void router.push("/enrollments/new");
   if (e.key === "r") void router.push("/test");
 }
 
@@ -355,6 +375,8 @@ watch(isMobile, onBreakpoint, { immediate: true });
         </div>
       </NLayoutContent>
     </NLayout>
+
+    <ChangePasswordModal v-model:show="passwordOpen" />
 
     <nav v-if="isMobile" class="bottom-bar" aria-label="Primary">
       <button

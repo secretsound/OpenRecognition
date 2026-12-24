@@ -4,6 +4,8 @@ import { useRouter } from "vue-router";
 import { NButton, NIcon, NModal, NTag, NTimeline, NTimelineItem } from "naive-ui";
 import { ChevronBackOutline, ChevronForwardOutline } from "@vicons/ionicons5";
 import type { RecognitionLogOut } from "@/types/api";
+import { canWrite } from "@/utils/roles";
+import { useAuth } from "@/composables/useAuth";
 import SegmentedControl from "@/components/kit/SegmentedControl.vue";
 import {
   activityBlurb,
@@ -23,6 +25,7 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
+const { role } = useAuth();
 
 const entries = computed(() => props.logs ?? []);
 const title = computed(() => storyTitle(entries.value));
@@ -30,6 +33,12 @@ const meta = computed(() => storyMeta(entries.value));
 const steps = computed(() => storySteps(entries.value));
 const practice = computed(() => entries.value.some((log) => log.dry_run));
 const targetId = computed(() => enrollmentTarget(entries.value));
+const canCreateProfile = computed(() => {
+  if (!canWrite(role.value) || targetId.value) return false;
+  return entries.value.some(
+    (log) => log.event === "recognition.unknown" || log.event === "recognition.no_match",
+  );
+});
 const tab = ref<"story" | "technical">("story");
 const techIndex = ref(0);
 const tabOptions = [
@@ -57,6 +66,11 @@ function openEnrollment() {
   if (!targetId.value) return;
   show.value = false;
   void router.push(`/enrollments/${targetId.value}`);
+}
+
+function createProfile() {
+  show.value = false;
+  void router.push("/enrollments/new");
 }
 </script>
 
@@ -156,8 +170,11 @@ function openEnrollment() {
         </section>
       </div>
 
-      <div v-if="targetId" class="log-actions">
-        <NButton type="primary" secondary @click="openEnrollment">Open enrollment</NButton>
+      <div v-if="targetId || canCreateProfile" class="log-actions">
+        <NButton v-if="targetId" type="primary" secondary @click="openEnrollment">Open enrollment</NButton>
+        <NButton v-if="canCreateProfile" type="primary" secondary @click="createProfile">
+          Create a profile
+        </NButton>
       </div>
     </template>
   </NModal>

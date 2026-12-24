@@ -136,3 +136,57 @@ def test_sample_preview_accepts_image(client, auth_headers):
     assert 0 <= body["score"] <= 1
     assert body["verdict"] in {"keep", "retry"}
     assert client.get(f"/v1/enrollments/{eid}/samples", headers=auth_headers).json() == []
+
+
+def test_add_sample_from_url(client, auth_headers, monkeypatch):
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (96, 96), color=(90, 130, 180)).save(buf, format="PNG")
+    png = buf.getvalue()
+
+    async def fake_fetch(url, *, max_bytes, timeout=30.0, allow_loopback=False):
+        assert url == "http://192.168.1.20/snap.png"
+        assert max_bytes == 20 * 1024 * 1024
+        return png
+
+    monkeypatch.setattr("openrecognition.api.routes.enrollments.fetch_bounded", fake_fetch)
+
+    created = client.post(
+        "/v1/enrollments",
+        headers=auth_headers,
+        data={"type": "person", "label": "urlface"},
+        files=[],
+    )
+    eid = created.json()["id"]
+    added = client.post(
+        f"/v1/enrollments/{eid}/samples/url",
+        headers=auth_headers,
+        json={"url": "http://192.168.1.20/snap.png"},
+    )
+    assert added.status_code == 200
+    assert added.json()["sample_count"] == 1
+    samples = client.get(f"/v1/enrollments/{eid}/samples", headers=auth_headers).json()
+    assert len(samples) == 1
+    assert samples[0]["modality"] == "image"
+    assert samples[0]["source"] == "url"
+    assert samples[0]["original_filename"] == "snap.png"
+
+
+def test_add_sample_from_url_rejects_loopback(client, auth_headers):
+    created = client.post(
+        "/v1/enrollments",
+        headers=auth_headers,
+        data={"type": "person", "label": "urlloop"},
+        files=[],
+    )
+    eid = created.json()["id"]
+    blocked = client.post(
+        f"/v1/enrollments/{eid}/samples/url",
+        headers=auth_headers,
+        json={"url": "http://127.0.0.1/photo.jpg"},
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()["code"] == "UNSAFE_URL"

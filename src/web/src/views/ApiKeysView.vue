@@ -218,6 +218,7 @@ watch(
       description="Keys let apps and assistants call this server. Each permission works the same way over the REST API and over MCP."
     >
       <template #action>
+        <NButton @click="openCreate('homeAssistant')">Home Assistant key</NButton>
         <NButton type="primary" @click="openCreate('default')">
           <template #icon>
             <NIcon><AddOutline /></NIcon>
@@ -240,8 +241,8 @@ watch(
       title="No API keys"
       description="Create a key for Home Assistant, an assistant, or any other app that should call this server."
       :icon="KeyOutline"
-      action-label="Create key"
-      @action="openCreate('default')"
+      action-label="Create a Home Assistant key"
+      @action="openCreate('homeAssistant')"
     />
     <template v-else>
       <DataList :items="rows" :get-key="(row) => row.id">

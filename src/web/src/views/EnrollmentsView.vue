@@ -29,7 +29,7 @@ import { useAuth } from "@/composables/useAuth";
 
 const router = useRouter();
 const message = useMessage();
-const { role } = useAuth();
+const { role, libraryLimited } = useAuth();
 const loading = ref(true);
 const loadError = ref<string | null>(null);
 const rows = ref<EnrollmentOut[]>([]);
@@ -268,10 +268,16 @@ onMounted(load);
     />
     <EmptyState
       v-else-if="!loading && rows.length === 0 && !filtersActive"
-      title="Nothing enrolled yet"
-      description="Add a person, pet, object, or sound to start recognizing them."
+      :title="libraryLimited ? 'No profiles in your groups' : 'Nothing enrolled yet'"
+      :description="
+        libraryLimited
+          ? 'This account only sees profiles assigned to its groups. Ask an admin if someone is missing.'
+          : canWrite(role)
+            ? 'Add a person, pet, object, or sound to start recognizing them.'
+            : 'An operator or admin can add people, pets, objects, and sounds here.'
+      "
       :icon="PeopleOutline"
-      action-label="Add"
+      :action-label="canWrite(role) && !libraryLimited ? 'Add' : undefined"
       @action="router.push('/enrollments/new')"
     />
     <p v-else-if="!loading && rows.length === 0 && filtersActive" class="or-muted" style="text-align: center">

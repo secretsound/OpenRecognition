@@ -283,6 +283,9 @@ class WebhookSubscriptionOut(BaseModel):
     debounce_seconds: int
     include_details: bool = True
     created_at: str
+    last_success_at: str | None = None
+    last_error: str | None = None
+    last_status: int | None = None
 
 
 class MqttIntegrationOut(BaseModel):
@@ -509,7 +512,7 @@ class UserOut(BaseModel):
 
 class UserCreate(BaseModel):
     username: str
-    password: str
+    password: str = Field(min_length=8)
     role: str = "operator"
     email: str | None = None
     group_ids: list[str] | None = None
@@ -517,9 +520,14 @@ class UserCreate(BaseModel):
 
 class UserPatch(BaseModel):
     role: str | None = None
-    password: str | None = None
+    password: str | None = Field(None, min_length=8)
     email: str | None = None
     group_ids: list[str] | None = None
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=8)
 
 
 class GroupMemberOut(BaseModel):
@@ -982,7 +990,10 @@ class ConsoleOverviewOut(BaseModel):
     last_seen: PresenceEntry | None = None
     models_ready: bool
     wyoming_enabled: bool
+    wyoming_available: bool = False
+    wyoming_listen_error: str | None = None
     webhook_count: int
+    webhook_error_count: int = 0
     has_recognition: bool
     hardware: str
     models: dict[str, str] = Field(default_factory=dict)

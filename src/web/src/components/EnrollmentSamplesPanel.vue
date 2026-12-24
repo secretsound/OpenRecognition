@@ -28,6 +28,7 @@ import FilterBar from "@/components/kit/FilterBar.vue";
 import Chip from "@/components/kit/Chip.vue";
 import TimeAgo from "@/components/kit/TimeAgo.vue";
 import EmptyState from "@/components/EmptyState.vue";
+import DataList from "@/components/kit/DataList.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -433,21 +434,35 @@ defineExpose({ reload: load });
     <p v-else-if="!loading && filteredSamples.length === 0" class="or-muted" style="text-align: center">
       Nothing matches.
     </p>
-    <div v-else class="or-table-wrap">
-      <NDataTable
-        v-model:checked-row-keys="checkedRowKeys"
-        v-model:page="page"
-        v-model:page-size="pageSize"
-        :columns="columns"
-        :data="filteredSamples"
-        :loading="loading"
-        :pagination="pagination"
-        :bordered="false"
-        :row-key="(row: SampleOut) => row.id"
-        :row-props="rowProps"
-        size="medium"
-      />
-    </div>
+    <DataList v-else :items="filteredSamples" :get-key="(row) => row.id">
+      <template #table>
+        <div class="or-table-wrap">
+          <NDataTable
+            v-model:checked-row-keys="checkedRowKeys"
+            v-model:page="page"
+            v-model:page-size="pageSize"
+            :columns="columns"
+            :data="filteredSamples"
+            :loading="loading"
+            :pagination="pagination"
+            :bordered="false"
+            :row-key="(row: SampleOut) => row.id"
+            :row-props="rowProps"
+            size="medium"
+          />
+        </div>
+      </template>
+      <template #card="{ item }">
+        <button type="button" class="or-list-card" @click="openSampleDetail(item)">
+          <span class="or-list-card__title">{{ item.source_label }}</span>
+          <span class="or-list-card__meta">
+            <Chip>{{ modalityLabel(item.modality) }}</Chip>
+            <span>{{ formatFitPct(item.centroid_similarity) }}</span>
+            <TimeAgo :value="item.created_at" />
+          </span>
+        </button>
+      </template>
+    </DataList>
 
     <SampleDetailModal
       v-model:show="showDetailModal"

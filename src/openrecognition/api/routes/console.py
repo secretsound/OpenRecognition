@@ -71,6 +71,8 @@ def console_overview(
 
     models = state.pool.list_models()
     models_ready = "heuristic" not in models or len(models) > 1
+    webhooks = state.webhooks.list_all()
+    wyoming_on = bool(state.settings.wyoming_enabled)
 
     return ConsoleOverviewOut(
         enrollments=enrollments,
@@ -79,8 +81,11 @@ def console_overview(
         recent_activity=recent,
         last_seen=last_seen,
         models_ready=models_ready,
-        wyoming_enabled=bool(state.settings.wyoming_enabled),
-        webhook_count=len(state.webhooks.list_all()),
+        wyoming_enabled=wyoming_on,
+        wyoming_available=bool(state.wyoming.available) if wyoming_on else False,
+        wyoming_listen_error=state.wyoming.listen_error if wyoming_on else None,
+        webhook_count=len(webhooks),
+        webhook_error_count=sum(1 for row in webhooks if row.get("last_error")),
         has_recognition=has_recognition,
         hardware=state.hardware_info()["effective"],
         models=models,

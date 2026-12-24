@@ -35,6 +35,7 @@ from openrecognition.models.schemas import (
     LoginRequest,
     McpResourceOut,
     McpToolOut,
+    PasswordChangeRequest,
     SetupRequest,
     UiConfigOut,
     UserCreate,
@@ -141,6 +142,27 @@ def auth_me(
         enrollment_grants=[EnrollmentGrantOut(**g) for g in grants],
         library_limited=limited,
     )
+
+
+@router.post("/me/password")
+def change_own_password(
+    body: PasswordChangeRequest,
+    request: Request,
+    state: AppState = Depends(get_state),
+    auth=Depends(get_auth),
+):
+    if not auth or not auth.get("user_id"):
+        raise unauthorized("Sign in with a user account to change a password")
+    try:
+        state.sessions.change_password(
+            auth["user_id"],
+            body.current_password,
+            body.new_password,
+            keep_session=request.cookies.get("or_session"),
+        )
+    except ValueError as exc:
+        raise bad_request("INVALID_PASSWORD", str(exc)) from exc
+    return {"ok": True}
 
 
 @router.post("/keys", response_model=ApiKeyCreated)

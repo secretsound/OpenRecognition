@@ -384,7 +384,7 @@ onMounted(load);
         <NFormItem
           label="Password"
           path="password"
-          :rule="{ required: true, message: 'Password is required', min: 4 }"
+          :rule="{ required: true, message: 'Use at least 8 characters', min: 8 }"
         >
           <NInput
             v-model:value="createForm.password"

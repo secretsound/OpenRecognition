@@ -6,6 +6,7 @@ import type { BackupRestoreOut, ServiceRestartOut } from "@/types/api";
 import SettingsSection from "@/components/settings/SettingsSection.vue";
 import SettingRow from "@/components/settings/SettingRow.vue";
 import { t } from "@/i18n";
+import { waitForServiceBack } from "@/utils/waitForService";
 
 const message = useMessage();
 const downloading = ref(false);
@@ -51,6 +52,8 @@ async function restore() {
     } catch {
       /* the process leaves as soon as the restart is accepted */
     }
+    await waitForServiceBack();
+    window.location.reload();
   } catch (e) {
     message.error(e instanceof ApiError ? e.message : t("storage.restoreFailed"));
   } finally {

@@ -229,6 +229,9 @@ def run_migrations(conn: sqlite3.Connection) -> None:
         ("title_template", "TEXT NOT NULL DEFAULT ''"),
         ("message_template", "TEXT NOT NULL DEFAULT ''"),
         ("include_details", "INTEGER NOT NULL DEFAULT 1"),
+        ("last_success_at", "TEXT"),
+        ("last_error", "TEXT"),
+        ("last_status", "INTEGER"),
     ]
     for name, ddl in webhook_additions:
         if name not in webhook_cols:

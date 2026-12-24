@@ -31,6 +31,7 @@ import type {
 } from "@/types/api";
 import PageHeader from "@/components/kit/PageHeader.vue";
 import SegmentedControl from "@/components/kit/SegmentedControl.vue";
+import EmptyState from "@/components/EmptyState.vue";
 import { ApiError } from "@/api/client";
 import { useAuth } from "@/composables/useAuth";
 
@@ -40,8 +41,10 @@ const router = useRouter();
 const { role } = useAuth();
 
 const loading = ref(true);
+const loadError = ref<string | null>(null);
 const downloading = ref(false);
 const downloadingKey = ref<string | null>(null);
+const downloadProgress = ref<string | null>(null);
 const deletingKey = ref<string | null>(null);
 const reloading = ref(false);
 const status = ref<ModelsStatusOut | null>(null);
@@ -478,36 +481,53 @@ function applyStatus(next: ModelsStatusOut) {
 
 async function load() {
   loading.value = true;
+  loadError.value = null;
   try {
     applyStatus(await api<ModelsStatusOut>("/v1/admin/models"));
   } catch (e) {
-    message.error(e instanceof ApiError ? e.message : "Failed to load models");
+    loadError.value = e instanceof ApiError ? e.message : "Failed to load models";
+    message.error(loadError.value);
   } finally {
     loading.value = false;
   }
 }
 
+function downloadKeys(keys?: string[], force = false): string[] {
+  if (keys?.length) return keys;
+  const catalog = status.value?.catalog ?? [];
+  return catalog.filter((row) => force || !row.on_disk).map((row) => row.key);
+}
+
 async function runDownload(keys?: string[], force = false) {
+  const list = downloadKeys(keys, force);
+  if (!list.length) return;
   downloading.value = true;
-  if (keys?.length === 1) downloadingKey.value = keys[0];
+  if (list.length === 1) downloadingKey.value = list[0];
   try {
-    const res = await api<ModelDownloadResponse>("/v1/admin/models/download", {
-      method: "POST",
-      json: { keys: keys ?? null, force },
-    });
-    for (const r of res.results) {
-      if (r.status === "downloaded") {
-        message.success(`${r.key}: ${r.message}`);
-      } else if (r.status === "skipped") {
-        message.info(`${r.key}: ${r.message}`);
+    for (let i = 0; i < list.length; i += 1) {
+      const key = list[i];
+      downloadingKey.value = key;
+      downloadProgress.value = `Downloading ${i + 1} of ${list.length} · ${key}`;
+      const res = await api<ModelDownloadResponse>("/v1/admin/models/download", {
+        method: "POST",
+        json: { keys: [key], force },
+      });
+      for (const r of res.results) {
+        if (r.status === "downloaded") {
+          message.success(`${r.key}: ${r.message}`);
+        } else if (r.status === "skipped") {
+          message.info(`${r.key}: ${r.message}`);
+        }
       }
     }
     await load();
   } catch (e) {
     message.error(e instanceof ApiError ? e.message : "Download failed");
+    await load();
   } finally {
     downloading.value = false;
     downloadingKey.value = null;
+    downloadProgress.value = null;
   }
 }
 
@@ -1077,8 +1097,15 @@ onMounted(() => {
     </PageHeader>
 
     <NSkeleton v-if="loading && !status" text :repeat="6" />
-
+    <EmptyState
+      v-else-if="!loading && loadError && !status"
+      title="Couldn't load models"
+      :description="loadError"
+      action-label="Retry"
+      @action="load"
+    />
     <template v-else-if="status">
+      <p v-if="downloadProgress" class="or-muted">{{ downloadProgress }}</p>
       <NAlert v-if="showGuessWarning && sectionTab !== 'settings'" type="warning" :bordered="false">
         <div class="guess-row">
           <span>Downloaded files are on this server, but matching is using the built-in guess.</span>

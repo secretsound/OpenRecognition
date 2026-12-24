@@ -68,7 +68,11 @@ function reset() {
     };
     return;
   }
-  form.value = { name: "", scopes: scopesForPreset(props.preset ?? "default") };
+  const preset = props.preset ?? "default";
+  form.value = {
+    name: preset === "homeAssistant" ? "Home Assistant" : "",
+    scopes: scopesForPreset(preset),
+  };
 }
 
 function close() {
@@ -145,7 +149,7 @@ watch(show, (open) => {
         Change the name or what this key can do. The secret stays the same, so apps using it keep working.
       </template>
       <template v-else>
-        Name the key after what will use it. Each permission works the same over the REST API and over MCP.
+        Name the key after what will use it. A Home Assistant key starts with View and Recognize. Add Full access if it should register a webhook.
       </template>
     </p>
 
