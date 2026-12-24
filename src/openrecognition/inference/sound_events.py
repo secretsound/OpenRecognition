@@ -17,6 +17,8 @@ _EVENT_CLASSES: tuple[tuple[int, str], ...] = (
     (70, "bark"),
     (73, "bark"),
     (352, "glass break"),
+    (349, "doorbell"),
+    (350, "doorbell"),
     (365, "doorbell"),
     (366, "doorbell"),
     (380, "knock"),

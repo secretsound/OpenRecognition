@@ -37,7 +37,7 @@ def test_different_tones_are_less_similar_than_repeat():
 
 
 def test_enrolled_voice_matches_repeat_clip(client, auth_headers):
-    clip = wav_bytes(duration=0.8)
+    clip = wav_bytes(duration=0.8, freq=317.0)
     r = client.post(
         "/v1/enrollments",
         headers=auth_headers,

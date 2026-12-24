@@ -15,6 +15,8 @@ from openrecognition.api.routes.recognize import (
     _min_confidence,
     _return_unknown,
     _stash_media,
+    event_for_entities,
+    sort_entities,
 )
 from openrecognition.app_state import AppState
 from openrecognition.inference.video_demux import VideoDecodeError, validate_video_clip
@@ -48,6 +50,7 @@ async def _run_video_job(
     limits = state.video_limits()
     state.db.execute("UPDATE jobs SET status = ? WHERE id = ?", ("running", job_id))
     try:
+        ranked: list[dict] = []
         entities, gate, reason, scores, notes = recognize_video_bytes(
             state,
             data,
@@ -56,6 +59,8 @@ async def _run_video_job(
             video_modalities=video_modalities,
             dry_run=dry_run,
             max_duration_sec=float(limits["recognize_async_max_sec"]),
+            include_candidates=include_candidates,
+            candidates_out=ranked,
         )
         diagnostics = None
         if include_candidates or notes:
@@ -65,7 +70,9 @@ async def _run_video_job(
                 notes=notes,
             )
         result = RecognizeResponse(
-            entities=[e if isinstance(e, EntityResult) else EntityResult(**e) for e in entities],
+            entities=sort_entities(
+                [e if isinstance(e, EntityResult) else EntityResult(**e) for e in entities]
+            ),
             gate=gate,
             reason=reason,
             scores=scores,
@@ -80,12 +87,8 @@ async def _run_video_job(
         )
         if notes and result.reason is None:
             result.reason = notes[0]
-        if result.entities:
-            event = (
-                "recognition.unknown"
-                if result.entities[0].label == "unknown"
-                else "recognition.match"
-            )
+        event = event_for_entities(result.entities)
+        if event:
             _log_recognition(state, event, result, dry_run=dry_run, auth=auth)
             await _dispatch(state, event, result, dry_run, auth)
         else:
@@ -98,6 +101,7 @@ async def _run_video_job(
                 modality="video",
                 summary="No match in video segment",
             )
+            await _dispatch(state, "recognition.no_match", result, dry_run, auth)
         state.db.execute(
             "UPDATE jobs SET status = ?, result = ?, completed_at = ? WHERE id = ?",
             ("completed", json.dumps(result.model_dump()), _now(), job_id),

@@ -218,6 +218,26 @@ def split_mjpeg_stream(data: bytes) -> list[bytes]:
     return frames
 
 
+def covering_fps(duration_sec: float, max_frames: int, max_fps: float = 3.0) -> float:
+    """Frame rate that spreads ``max_frames`` across the clip, capped at ``max_fps``."""
+    if duration_sec <= 0 or max_frames <= 0:
+        return max_fps
+    return min(max_fps, max(max_frames / duration_sec, 0.05))
+
+
+def sample_frames_covering(
+    data: bytes,
+    *,
+    max_frames: int = 24,
+    max_fps: float = 3.0,
+    timeout: int = 120,
+) -> list[VideoFrame]:
+    """Sample frames across the whole clip instead of only the opening seconds."""
+    duration = probe_duration_sec(data) or 0.0
+    fps = covering_fps(duration, max_frames, max_fps=max_fps)
+    return sample_frames(data, fps=fps, max_frames=max_frames, timeout=timeout)
+
+
 def sample_frames(
     data: bytes,
     *,

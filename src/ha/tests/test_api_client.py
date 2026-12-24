@@ -101,6 +101,26 @@ async def test_invalid_auth():
         await client.get_capabilities()
 
 
+@respx.mock
+@pytest.mark.asyncio
+async def test_recognize_image_url_sends_min_confidence():
+    route = respx.post(f"{BASE}/v1/recognize/image/url").mock(
+        return_value=httpx.Response(
+            200,
+            json={"entities": [], "meta": {"latency_ms": 1.0}},
+        )
+    )
+    client = OpenRecognitionClient(BASE, "secret")
+    await client.recognize_image_url(
+        "http://frigate.local/snap.jpg",
+        min_confidence=0.82,
+        camera_id="front_door",
+    )
+    request = route.calls.last.request
+    assert request.url.params["min_confidence"] == "0.82"
+    assert b'"min_confidence":0.82' in request.content.replace(b" ", b"")
+
+
 def test_ssl_error_helper():
     from api_client import _is_ssl_error
 

@@ -119,7 +119,12 @@ class OpenRecognitionCoordinator(DataUpdateCoordinator[CoordinatorData]):
             updated_at=datetime.now(),
         )
         if entities:
-            top = entities[0]
+            known = [
+                item
+                for item in entities
+                if item.get("entity_id") and item.get("label") not in (None, "", "unknown")
+            ]
+            top = max(known, key=lambda item: float(item.get("confidence") or 0.0)) if known else entities[0]
             match.label = top.get("label")
             match.enrollment_id = top.get("entity_id")
             match.confidence = top.get("confidence")
@@ -128,8 +133,12 @@ class OpenRecognitionCoordinator(DataUpdateCoordinator[CoordinatorData]):
 
         if self.data:
             self.data.last_match = match
-            if match.modality == "audio" or (
-                match.recognition_type and "speaker" in str(match.recognition_type)
+            if match.modality in ("audio", "video") or (
+                match.recognition_type
+                and (
+                    "speaker" in str(match.recognition_type)
+                    or match.recognition_type == "person"
+                )
             ):
                 self.data.last_speaker = match
         else:

@@ -42,6 +42,55 @@ def _include_sound_events(state: AppState, value: bool | None) -> bool:
     return state.default_include_sound_events
 
 
+def sort_entities(entities: list[EntityResult]) -> list[EntityResult]:
+    """Known names first, then unknowns, then sound labels."""
+
+    def rank(item: EntityResult) -> tuple[int, float]:
+        if item.entity_id and item.label != "unknown":
+            group = 0
+        elif item.label == "unknown":
+            group = 1
+        else:
+            group = 2
+        return (group, -float(item.confidence or 0.0))
+
+    return sorted(entities, key=rank)
+
+
+def event_for_entities(entities: list[EntityResult]) -> str | None:
+    if any(item.entity_id and item.label != "unknown" for item in entities):
+        return "recognition.match"
+    if any(item.recognition_type == "sound_event" for item in entities):
+        return "recognition.match"
+    if any(item.label == "unknown" for item in entities):
+        return "recognition.unknown"
+    return None
+
+
+def _policy_min_confidence(
+    state: AppState,
+    query_value: float | None,
+    policy: MatchPolicy | None,
+) -> float:
+    if query_value is not None:
+        return query_value
+    if policy is not None:
+        return policy.min_confidence
+    return state.default_min_confidence
+
+
+def _policy_return_unknown(
+    state: AppState,
+    query_value: bool | None,
+    policy: MatchPolicy | None,
+) -> bool:
+    if query_value is not None:
+        return query_value
+    if policy is not None:
+        return policy.return_unknown
+    return state.default_return_unknown
+
+
 def _meta(state: AppState, **kwargs) -> MetaInfo:
     return MetaInfo(**kwargs, **inference_meta_kwargs(state))
 
@@ -286,12 +335,17 @@ async def recognize_audio(
             speaker_attempted = True
             for m in outcome["matches"]:
                 entities.append(EntityResult(**m))
+            speaker_hit = next(
+                (
+                    item
+                    for item in entities
+                    if item.entity_id and item.label != "unknown" and item.modality == "audio"
+                ),
+                None,
+            )
             if (
                 not dry_run
-                and entities
-                and entities[0].entity_id
-                and entities[0].label != "unknown"
-                and entities[0].modality == "audio"
+                and speaker_hit is not None
                 and outcome["model_version"] == state.speaker.current_model_version()
                 and outcome["vector"] is not None
             ):
@@ -299,10 +353,10 @@ async def recognize_audio(
 
                 maybe_learn_voice(
                     state.gallery,
-                    entities[0].entity_id,
+                    speaker_hit.entity_id,
                     outcome["vector"],
                     state.speaker.current_model_version(),
-                    confidence=float(entities[0].confidence or 0.0),
+                    confidence=float(speaker_hit.confidence or 0.0),
                     candidates=ranked,
                     gate_accepted=True,
                     dry_run=False,
@@ -316,15 +370,16 @@ async def recognize_audio(
                     candidates=[CandidateMatch(**c) for c in ranked],
                     notes=notes,
                 )
-        if sound_events:
-            session = state.inference_policy.get_session("audio_gate_classifier")
-            entities.extend(classify_sound_events(data, session=session))
     elif include_candidates and gate.gate != "accept":
         diagnostics = RecognizeDiagnostics(
             pipelines=[],
             candidates=[],
             notes=["Audio gate rejected this clip — speaker matching was skipped."],
         )
+    if sound_events and mode in ("identify", "full"):
+        session = state.inference_policy.get_session("audio_gate_classifier")
+        entities.extend(classify_sound_events(data, session=session))
+    entities = sort_entities(entities)
     lat = (time.perf_counter() - start) * 1000
     resp = RecognizeResponse(
         entities=entities,
@@ -348,7 +403,11 @@ async def recognize_audio(
         scores=gate.scores,
         attempted=speaker_attempted,
     )
-    if gate.gate != "accept":
+    event = event_for_entities(entities)
+    if event:
+        _log_recognition(state, event, resp, dry_run=dry_run, auth=auth, details=log_details)
+        await _dispatch(state, event, resp, dry_run, auth, extras={"mode": mode})
+    elif gate.gate != "accept":
         _log_recognition(
             state,
             "recognition.gate_reject",
@@ -362,10 +421,6 @@ async def recognize_audio(
         await _dispatch(
             state, "recognition.gate_reject", resp, dry_run, auth, extras={"mode": mode}
         )
-    elif entities:
-        event = "recognition.unknown" if entities[0].label == "unknown" else "recognition.match"
-        _log_recognition(state, event, resp, dry_run=dry_run, auth=auth, details=log_details)
-        await _dispatch(state, event, resp, dry_run, auth, extras={"mode": mode})
     else:
         _log_recognition(
             state,
@@ -414,6 +469,7 @@ async def _recognize_image_bytes(
     gallery = state.gallery.get_embeddings_for_match(modality="image")
     face_block = state.inference_policy.identity_blocked("face_embedding")
     visual_block = state.inference_policy.identity_blocked("visual_reid")
+    learn_hits: list[dict] = []
     raw, diag_raw = state.vision.recognize_image(
         data,
         gallery,
@@ -425,8 +481,22 @@ async def _recognize_image_bytes(
         include_candidates=include_candidates,
         face_alternates=face_alternates(state, gallery),
         visual_alternates=visual_alternates(state, gallery),
+        learn_hits=learn_hits,
     )
-    entities = [EntityResult(**e) for e in raw]
+    entities = sort_entities([EntityResult(**e) for e in raw])
+    if not dry_run:
+        from openrecognition.gallery.learn import maybe_learn_face
+
+        for hit in learn_hits:
+            maybe_learn_face(
+                state.gallery,
+                hit["entity_id"],
+                hit["vector"],
+                hit["model_version"],
+                confidence=float(hit["confidence"]),
+                candidates=hit["candidates"],
+                dry_run=False,
+            )
     diagnostics = None
     if diag_raw:
         diagnostics = RecognizeDiagnostics(
@@ -455,8 +525,8 @@ async def _recognize_image_bytes(
         ),
     )
     image_details = {"source_url": source_url} if source_url else None
-    if entities:
-        event = "recognition.unknown" if entities[0].label == "unknown" else "recognition.match"
+    event = event_for_entities(entities)
+    if event:
         _log_recognition(state, event, resp, dry_run=dry_run, auth=auth, details=image_details)
         await _dispatch(state, event, resp, dry_run, auth, extras={"mode": "image"})
     else:
@@ -534,8 +604,8 @@ async def recognize_image_url(
     return await _recognize_image_bytes(
         state,
         data,
-        _min_confidence(state, min_confidence),
-        _return_unknown(state, return_unknown),
+        _policy_min_confidence(state, min_confidence, body.match_policy),
+        _policy_return_unknown(state, return_unknown, body.match_policy),
         camera_id,
         zone,
         dry_run,
@@ -555,6 +625,8 @@ async def recognize_video(
     file: UploadFile = File(...),
     min_confidence: float | None = Query(None, ge=0.0, le=1.0),
     return_unknown: bool | None = Query(None),
+    camera_id: str | None = None,
+    zone: str | None = None,
     dry_run: bool = Query(False),
     video_modalities: str | None = Query(None),
     include_candidates: bool = Query(False),
@@ -575,6 +647,7 @@ async def recognize_video(
         filename=file.filename or "clip.mp4",
         content_type=file.content_type or "video/mp4",
     )
+    ranked: list[dict] = []
     try:
         entities, gate_value, reason, scores, notes = recognize_video_bytes(
             state,
@@ -583,17 +656,24 @@ async def recognize_video(
             return_unknown=return_unknown,
             video_modalities=video_modalities,
             dry_run=dry_run,
+            include_candidates=include_candidates,
+            candidates_out=ranked,
         )
     except VideoDecodeError as exc:
         from openrecognition.api.errors import bad_request
 
         raise bad_request("INVALID_MEDIA", str(exc)) from exc
 
+    entities = sort_entities(entities)
     diagnostics = None
     if include_candidates or notes:
         diagnostics = RecognizeDiagnostics(
             pipelines=["video"],
-            candidates=[],
+            candidates=[
+                CandidateMatch(**c) for c in ranked[:12] if c.get("entity_id")
+            ]
+            if include_candidates
+            else [],
             notes=notes,
         )
 
@@ -609,11 +689,13 @@ async def recognize_video(
             hardware=state.hardware_info()["effective"],
             latency_ms=lat,
             request_id=request_id,
+            camera_id=camera_id,
+            zone=zone,
             dry_run=dry_run,
         ),
     )
-    if entities:
-        event = "recognition.unknown" if entities[0].label == "unknown" else "recognition.match"
+    event = event_for_entities(entities)
+    if event:
         _log_recognition(state, event, resp, dry_run=dry_run, auth=auth)
         await _dispatch(state, event, resp, dry_run, auth, extras={"mode": "video"})
     else:

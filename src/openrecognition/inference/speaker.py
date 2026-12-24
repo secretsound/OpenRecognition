@@ -8,7 +8,9 @@ from openrecognition.gallery import match
 from openrecognition.gallery.match import (
     accept_threshold,
     gallery_for_model,
+    is_close_call,
     rank_gallery_matches,
+    runner_up_similarity,
 )
 
 
@@ -156,6 +158,7 @@ class SpeakerEngine:
         best_any_sim = -1.0
         best_thresh = min_confidence
         scored = 0
+        accepted_scores: list[tuple[str, float]] = []
         thresh_of = threshold_fn or accept_threshold
         for item in rows:
             if item.get("type") not in ("person", "sound"):
@@ -167,12 +170,17 @@ class SpeakerEngine:
             if sim > best_any_sim:
                 best_any_sim = sim
             thresh = thresh_of(item, min_confidence)
+            if sim >= thresh:
+                accepted_scores.append((str(item["id"]), sim))
             if sim >= thresh and sim > best_accepted_sim:
                 best_accepted_sim = sim
                 best = item
                 best_thresh = thresh
         hit = None
-        if best:
+        if best and not is_close_call(
+            best_accepted_sim,
+            runner_up_similarity(accepted_scores, str(best["id"])),
+        ):
             hit = {
                 "entity_id": best["id"],
                 "label": best["label"],
@@ -269,6 +277,19 @@ class SpeakerEngine:
                 best_hit = hit
                 best_version = version
                 best_vector = vector
+
+        if best_hit:
+            accepted = [
+                (str(item.get("entity_id")), float(item.get("confidence") or 0.0))
+                for item in ranked
+                if item.get("accepted") and item.get("entity_id")
+            ]
+            if is_close_call(
+                float(best_hit["confidence"]),
+                runner_up_similarity(accepted, str(best_hit["entity_id"])),
+            ):
+                best_hit = None
+                best_vector = None
 
         ranked.sort(key=lambda item: -item["confidence"])
         seen: set[str] = set()

@@ -180,7 +180,9 @@ class OpenRecognitionClient:
         dry_run: bool = False,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"url": url}
+        params: dict[str, Any] = {}
         if min_confidence is not None:
+            params["min_confidence"] = min_confidence
             body["match_policy"] = {"min_confidence": min_confidence}
         if camera_id or zone:
             body["context"] = {}
@@ -188,8 +190,14 @@ class OpenRecognitionClient:
                 body["context"]["camera_id"] = camera_id
             if zone:
                 body["context"]["zone"] = zone
-        params = {"dry_run": dry_run} if dry_run else None
-        return await self._request("POST", "/v1/recognize/image/url", json=body, params=params)
+        if dry_run:
+            params["dry_run"] = True
+        return await self._request(
+            "POST",
+            "/v1/recognize/image/url",
+            json=body,
+            params=params or None,
+        )
 
     async def create_webhook(
         self,

@@ -25,7 +25,8 @@ export function verdictFromRecognize(
   result: RecognizeResponse,
   opts?: { minConfidence?: number },
 ): Verdict {
-  if (result.gate === "reject") {
+  const soundHit = result.entities.find((e) => e.recognition_type === "sound_event");
+  if (result.gate === "reject" && !soundHit) {
     const reason = translateReason(result.reason) || t("reason.notSpeech");
     let extra = "";
     if (result.scores) {

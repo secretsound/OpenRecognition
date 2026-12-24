@@ -170,3 +170,25 @@ def detect_animal_bboxes(
         conf_thres=conf_thres,
     )
     return [bbox for bbox, _, _ in hits]
+
+
+def detect_scene_bboxes(
+    session: Any,
+    pixels: np.ndarray,
+    *,
+    input_size: int = 640,
+    conf_thres: float = 0.25,
+) -> list[tuple[list[float], str]]:
+    """Pet and household-object boxes, tagged by kind."""
+    hits = detect_yolo(
+        session,
+        pixels,
+        class_filter=PET_CLASS_IDS | OBJECT_CLASS_IDS,
+        input_size=input_size,
+        conf_thres=conf_thres,
+    )
+    out: list[tuple[list[float], str]] = []
+    for bbox, _score, class_id in hits:
+        kind = "pet" if class_id in PET_CLASS_IDS else "object"
+        out.append((bbox, kind))
+    return out

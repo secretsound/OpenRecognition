@@ -212,17 +212,17 @@ async function save() {
     <SettingsSection
       v-if="enrollment.type === 'person'"
       title="Keep learning"
-      description="Save a voice clip when a match is sure enough, so this person stays current."
+      description="Save a voice clip or face photo when a match is sure enough, so this person stays current."
     >
       <SettingRow
         label="Learn from matches"
-        hint="Wyoming can add a clip after the speech check. Practice runs on Recognize are never saved."
+        hint="A sure voice or face match can add a sample. Practice runs on Recognize are never saved."
       >
         <NSwitch v-model:value="draft.learnEnabled" />
       </SettingRow>
       <div v-if="draft.learnEnabled" class="learn-options">
         <NAlert type="warning" :bordered="false">
-          A confident mistake becomes part of this voice. Learned clips can be removed from Samples.
+          A confident mistake becomes part of this profile. Learned samples can be removed from Samples.
         </NAlert>
         <div class="confidence">
           <div class="learn-label">Learn above</div>

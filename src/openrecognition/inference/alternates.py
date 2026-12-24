@@ -35,8 +35,8 @@ def _file_embedder(state, category: str, version: str, kind: str):
             audio, session=session, cfg=cfg
         )
     if kind == "face":
-        return lambda image, session=session, cfg=cfg: state.vision.embed_face_configured(
-            image, session=session, cfg=cfg
+        return lambda image, bbox=None, session=session, cfg=cfg: state.vision.embed_face_configured(
+            image, session=session, cfg=cfg, bbox=bbox
         )
     return lambda image, bbox=None, session=session, cfg=cfg: state.vision.embed_visual_configured(
         image, bbox, session=session, cfg=cfg
@@ -73,8 +73,15 @@ def face_alternates(state, gallery: list[dict]) -> dict:
         if version == FACE_MODEL_VERSION:
             from openrecognition.inference.vision import _image_to_array
 
-            def embed_heuristic(image: bytes) -> object:
-                return heuristic_visual_embedding(_image_to_array(image), seed=43)
+            def embed_heuristic(image: bytes, bbox=None) -> object:
+                from openrecognition.inference.vision import _crop_pixels
+
+                pixels = _image_to_array(image)
+                if bbox is not None:
+                    cropped = _crop_pixels(pixels, bbox, margin=0.1)
+                    if cropped.size:
+                        pixels = cropped
+                return heuristic_visual_embedding(pixels, seed=43)
 
             out[version] = embed_heuristic
             continue

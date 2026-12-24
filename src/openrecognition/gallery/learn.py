@@ -59,12 +59,13 @@ def learn_allowed(
     return True
 
 
-def maybe_learn_voice(
+def maybe_learn_sample(
     gallery: Any,
     enrollment_id: str | None,
     vector: np.ndarray,
     model_version: str,
     *,
+    modality: str,
     confidence: float,
     candidates: list[dict[str, Any]],
     gate_accepted: bool,
@@ -76,7 +77,7 @@ def maybe_learn_voice(
     try:
         enrollment = gallery.get_enrollment(enrollment_id)
     except Exception:
-        logger.exception("Could not load enrollment %s for voice learning", enrollment_id)
+        logger.exception("Could not load enrollment %s for match learning", enrollment_id)
         return None
     if not enrollment:
         return None
@@ -102,17 +103,71 @@ def maybe_learn_voice(
         percent = round(confidence * 100)
         sample_id = gallery.add_embedding(
             enrollment_id,
-            "audio",
+            modality,
             vector,
             model_version,
             meta=SampleMeta(source=LEARN_SOURCE, phrase_text=f"{percent}% match"),
         )
     except Exception:
-        logger.exception("Could not store a learned voice sample for %s", enrollment_id)
+        logger.exception(
+            "Could not store a learned %s sample for %s",
+            modality,
+            enrollment_id,
+        )
         return None
     logger.info(
-        "Learned a voice sample for %s at %.0f%%",
+        "Learned a %s sample for %s at %.0f%%",
+        modality,
         enrollment.get("label") or enrollment_id,
         confidence * 100,
     )
     return sample_id
+
+
+def maybe_learn_voice(
+    gallery: Any,
+    enrollment_id: str | None,
+    vector: np.ndarray,
+    model_version: str,
+    *,
+    confidence: float,
+    candidates: list[dict[str, Any]],
+    gate_accepted: bool,
+    dry_run: bool,
+) -> str | None:
+    """Store a sure voice match as a new audio sample."""
+    return maybe_learn_sample(
+        gallery,
+        enrollment_id,
+        vector,
+        model_version,
+        modality="audio",
+        confidence=confidence,
+        candidates=candidates,
+        gate_accepted=gate_accepted,
+        dry_run=dry_run,
+    )
+
+
+def maybe_learn_face(
+    gallery: Any,
+    enrollment_id: str | None,
+    vector: np.ndarray,
+    model_version: str,
+    *,
+    confidence: float,
+    candidates: list[dict[str, Any]],
+    dry_run: bool,
+) -> str | None:
+    """Store a sure face match as a new image sample."""
+    return maybe_learn_sample(
+        gallery,
+        enrollment_id,
+        vector,
+        model_version,
+        modality="image",
+        confidence=confidence,
+        candidates=candidates,
+        gate_accepted=True,
+        dry_run=dry_run,
+    )

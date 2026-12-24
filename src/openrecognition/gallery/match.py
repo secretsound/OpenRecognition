@@ -3,6 +3,11 @@
 import numpy as np
 
 
+# Reject a name when another enrolled identity is this close, even if both
+# cleared the threshold. Learn-from-match uses the same default gap.
+MATCH_MARGIN = 0.05
+
+
 def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
     a = a.astype(np.float32).flatten()
     b = b.astype(np.float32).flatten()
@@ -83,6 +88,26 @@ def gallery_for_model(gallery: list[dict], model_version: str | None) -> list[di
 def entity_threshold(item: dict) -> float | None:
     t = item.get("threshold")
     return float(t) if t is not None else None
+
+
+def runner_up_similarity(
+    scored: list[tuple[str, float]],
+    winner_id: str,
+) -> float | None:
+    """Highest similarity belonging to a different enrollment."""
+    others = [sim for entity_id, sim in scored if entity_id != winner_id]
+    return max(others) if others else None
+
+
+def is_close_call(
+    best: float,
+    runner_up: float | None,
+    margin: float = MATCH_MARGIN,
+) -> bool:
+    """True when the winner does not beat the next identity by ``margin``."""
+    if runner_up is None:
+        return False
+    return (best - runner_up) < margin
 
 
 def rank_gallery_matches(

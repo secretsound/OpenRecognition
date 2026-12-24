@@ -106,6 +106,27 @@ def test_learn_allowed_requires_gap_gate_and_cap():
     )
 
 
+def test_maybe_learn_face_stores_an_image_sample(tmp_path):
+    from openrecognition.gallery.learn import maybe_learn_face
+
+    store = _store(tmp_path)
+    en = _person(store)
+    store.add_embedding(en["id"], "image", _vec(), "face-v1")
+    sample_id = maybe_learn_face(
+        store,
+        en["id"],
+        _vec(),
+        "face-v1",
+        confidence=0.95,
+        candidates=_candidates(en["id"], 0.95, 0.8),
+        dry_run=False,
+    )
+    assert sample_id
+    learned = [s for s in store.list_samples(en["id"]) if s.source == LEARN_SOURCE]
+    assert len(learned) == 1
+    assert learned[0].modality == "image"
+
+
 def test_maybe_learn_voice_stores_and_lists_the_sample(tmp_path):
     from openrecognition.gallery.learn import maybe_learn_voice
 

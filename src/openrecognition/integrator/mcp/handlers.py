@@ -257,11 +257,13 @@ async def recognize_image_url(
 ) -> str:
     await client.ensure_ready()
     body: dict[str, Any] = {"url": url}
+    params: dict[str, Any] = {"dry_run": dry_run}
     if min_confidence is not None:
+        params["min_confidence"] = min_confidence
         body["match_policy"] = {"min_confidence": min_confidence}
     return await _wrap(
         client,
-        client.post_json("/v1/recognize/image/url", body, params={"dry_run": dry_run}),
+        client.post_json("/v1/recognize/image/url", body, params=params),
     )
 
 
